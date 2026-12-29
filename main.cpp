@@ -79,15 +79,22 @@ struct App: Immersion {
         float f=clamp((p.x-h.rect.left)/(h.rect.right-h.rect.left),0.f,1.f);
         if(h.action==Timeline){s.time=f;playing=false;}
         if(h.action==Weight){
-            s.setWeight(world,h.index,f<.025f?0:f>.975f?1:f);
-            if(!s.visible(world,selected))selected=s.focus;
+            setInfluence(h.index,f<.025f?0:f>.975f?1:f);
         }
+    }
+    void setInfluence(int g,float value){
+        int focus=s.focus;
+        s.setWeight(world,g,value);
+        if(focus!=s.focus||!s.visible(world,selected))selected=s.focus;
     }
     void click(P p,bool twice){
         dirty=true;
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
         if(it==hits.rend()){menu=0;return;}
-        auto h=*it;int i=h.index,old=menu;menu=0;
+        applyAction(*it,p,twice);
+    }
+    void applyAction(Hit h,P p,bool twice=false){
+        int i=h.index,old=menu;menu=0;
         if(h.action==Weight||h.action==Restore)flight={};
         switch(h.action){
         case NodeHit:
@@ -97,8 +104,8 @@ struct App: Immersion {
         case Previous: previous();break;
         case Start:reset();break;
         case Reset:enter(s.focus);s.yaw=.55f;s.pitch=.31f;break;
-        case ObserverA:menu=old==1?0:1;break;
-        case ObserverB:menu=old==2?0:2;break;
+        case ObserverA:menu=old;openMenu(1);break;
+        case ObserverB:menu=old;openMenu(2);break;
         case Choose:(old==2?s.second:s.view)=i;break;
         case Compare:s.compare=!s.compare;
             if(s.compare&&s.view==s.second)s.second=(s.view+1)%int(world.obs.size());break;
@@ -109,7 +116,7 @@ struct App: Immersion {
         case Trails:trails=!trails;break;
         case Help:menu=old==3?0:3;break;
         case Hide:clean=!clean;break;
-        case Save:menu=old==4?0:4;break;
+        case Save:menu=old;openMenu(4);break;
         case Restore:
             if(i<0){
                 marks.insert(marks.begin(),s);if(marks.size()>8)marks.pop_back();
@@ -119,13 +126,81 @@ struct App: Immersion {
         default:break;
         }
     }
-    void key(WPARAM k){
+    int rowIndex=0;
+    int rowCount() const {return menu==4?int(marks.size()+1):int(world.obs.size());}
+    void openMenu(int which){
+        menu=menu==which?0:which;
+        rowIndex=menu==1?s.view:menu==2?s.second:0;
+    }
+    void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(k==VK_F1||k=='V'||k==VK_OEM_2){
+            if(!repeat)openMenu(3);
+            return;
+        }
+        if(menu){
+            if(k==VK_ESCAPE){menu=0;return;}
+            if(menu==3){if(k==VK_RETURN)menu=0;return;}
+            if(k==VK_UP||k==VK_DOWN||k==VK_TAB){
+                rowIndex=(rowIndex+rowCount()+(k==VK_UP?-1:1))%rowCount();
+            }else if(k==VK_RETURN&&!repeat){
+                applyAction({{},menu==4?Restore:Choose,menu==4?rowIndex-1:rowIndex},{});
+            }
+            return;
+        }
+        // Remote clients may deliver a complete tap between timer frames.
+        if(!repeat&&!flight.active()){
+            V step{float((k=='D')-(k=='A')),float((k=='E')-(k=='Q')),float((k=='W')-(k=='S'))};
+            if(step.length()>0){
+                moveBy(step,.045f);
+                return;
+            }
+        }
+        if(repeat){
+            switch(k){
+            case VK_LEFT:case VK_RIGHT:case VK_UP:case VK_DOWN:case VK_PRIOR:case VK_NEXT:
+            case 'I':case 'J':case 'K':case 'L':case VK_OEM_4:case VK_OEM_6:
+            case VK_OEM_COMMA:case VK_OEM_PERIOD:case VK_ADD:case VK_SUBTRACT:
+            case VK_OEM_PLUS:case VK_OEM_MINUS:break;
+            default:return;
+            }
+        }
+        if(k==VK_UP||k==VK_PRIOR||k==VK_DOWN||k==VK_NEXT){
+            bool inward=k==VK_UP||k==VK_PRIOR;
+            // A held key completes a passage without drifting past its endpoint.
+            if(repeat&&!flight.active())return;
+            travel(selected,inward?1.f:-1.f);
+            return;
+        }
+        if(k>='1'&&k<='4'){
+            applyAction({{},Frame,int(k-'1')},{});
+            return;
+        }
+        if(k==VK_OEM_4||k==VK_OEM_6){
+            flight={};
+            float next=roundf((s.weight[s.frame]+(k==VK_OEM_4?-.1f:.1f))*100)/100;
+            if(!repeat||next>0)setInfluence(s.frame,next);
+            return;
+        }
+        switch(k){
+        case 'I':case 'K':s.pitch=clamp(s.pitch+(k=='I'?-.075f:.075f),-1.55f,1.55f);return;
+        case 'J':case 'L':s.yaw+=k=='J'?-.085f:.085f;return;
+        case VK_ADD:case VK_OEM_PLUS:case VK_SUBTRACT:case VK_OEM_MINUS:
+            if(!flight.active())s.zoom=clamp(s.zoom*((k==VK_ADD||k==VK_OEM_PLUS)?1.12f:1/1.12f),.22f,7.f);
+            return;
+        case 'O':openMenu(1);return;
+        case 'P':s.compare=true;openMenu(2);return;
+        case 'B':openMenu(4);return;
+        case VK_OEM_COMMA:case VK_OEM_PERIOD:
+            playing=false;s.time=clamp(s.time+(k==VK_OEM_COMMA?-.02f:.02f),0.f,1.f);return;
+        case 'T':trails=!trails;return;
+        case 'F':applyAction({{},Rate,0},{});return;
+        }
         if(flight.active()&&(k==VK_LEFT||k==VK_RIGHT||k==VK_ESCAPE)){
             flight={};selected=s.focus;return;
         }
         switch(k){
-        case VK_ESCAPE:if(menu)menu=0;else if(clean)clean=false;else previous();break;
+        case VK_ESCAPE:if(clean)clean=false;else previous();break;
         case VK_HOME:reset();break;
         case VK_BACK:previous();break;
         case VK_RETURN:enter(selected);break;
@@ -135,7 +210,7 @@ struct App: Immersion {
             if(s.compare&&s.view==s.second)s.second=(s.view+1)%int(world.obs.size());break;
         case 'R':enter(s.focus);s.yaw=.55f;s.pitch=.31f;break;
         case 'H':clean=!clean;menu=0;break;
-        case VK_F1:menu=menu==3?0:3;break;
+
         case VK_LEFT:case VK_RIGHT:{
             auto n=s.neighbors(world);
             n.insert(n.begin(),s.focus);
@@ -143,6 +218,11 @@ struct App: Immersion {
             selected=n[(j+n.size()+(k==VK_LEFT?-1:1))%n.size()];
         }break;
         }
+    }
+    void moveBy(V v,float distance){
+        s.eye=s.eye+v*(distance/s.zoom);
+        s.eye.z=clamp(s.eye.z,-4.f,2.4f);
+        dirty=true;
     }
     void tick(){
         auto now=GetTickCount64();
@@ -154,9 +234,7 @@ struct App: Immersion {
         auto down=[](int key){return int(GetKeyState(key)<0);};
         V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
         if(!menu&&!flight.active()&&v.length()>0){
-            s.eye=s.eye+v*(dt*.75f/s.zoom);
-            s.eye.z=clamp(s.eye.z,-4.f,2.4f);
-            dirty=true;
+            moveBy(v,dt*.75f);
         }
     }
     void compass(R r){
@@ -200,6 +278,9 @@ struct App: Immersion {
             }
         }
         if(target<0&&selected!=s.focus)target=selected;
+        travel(target,ticks);
+    }
+    void travel(int target,float ticks){
         if(target==s.focus)target=-1;
         if(flight.active()||(ticks>0&&target>=0)){
             flight.scroll(target,ticks);
@@ -384,7 +465,7 @@ struct App: Immersion {
             box({b-74,y+10,b,y+13},edge,2);
             box({b-74,y+10,b-74+n.c[k]*74,y+13},c,2);
         }
-        if(H>745)label(L"Scroll over a point to travel inside.\nScroll back to retrace your path.",row(684,52),13,gold,true,false,true);
+        if(H>745)label(L"← →   Select     ↑ ↓   Travel\nEnter   Visit      V   All shortcuts",row(684,52),13,gold,true,false,true);
         if(H>680)label(L"Click a space name to switch axes.\nDrag its slider to zero to hide it.",row(625,50),12,dim,false,false,true);
     }
     void popup(){
@@ -393,26 +474,27 @@ struct App: Immersion {
         float y=54;
         if(menu==3){
             box({0,0,W,H},0x020509,0,.65f);
-            x=W/2-240;y=H/2-212;
-            box({x,y,x+480,y+424},card,14);outline({x,y,x+480,y+424},edge,14);
+            x=W/2-240;y=H/2-226;
+            box({x,y,x+480,y+452},card,14);outline({x,y,x+480,y+452},edge,14);
             label(L"Explore a perspective",{x+25,y+10,x+420,y+58},22,white,true);
             const wchar_t* lines[]={
-                L"Click a point to inspect. Click again to enter.",
-                L"Right drag to orbit. Scroll over a point to enter or back out.",
-                L"W S    Forward / back     A D    Left / right     Q E    Down / up",
-                L"← →    Cycle nearby points       Enter    Visit selection",
-                L"Tab    Change axes       R    Recenter       H    Hide panels",
-                L"C    Compare two observers on the same path",
-                L"Space    Play / pause       Drag the timeline to scrub",
-                L"Backspace    Retrace a visit       Home    Start over",
-                L"Colored curves link points. Fading tails show past positions.",
-                L"Axis bars show the selected point’s seeded values.",
-                L"Bookmarks keep the last eight saved views on this PC."};
+                L"←  →     Select a point      Enter   Visit immediately",
+                L"↑  ↓     Travel in / out      Page Up / Page Down also work",
+                L"Five steps enter a point. Escape cancels a partial zoom.",
+                L"I K   Tilt      J L   Turn      + −   Magnify      R   Recenter",
+                L"W S   Forward / back      A D   Left / right      Q E   Down / up",
+                L"Tab   Next axes      1–4   Pick a space      [ ]   Adjust influence",
+                L"O   Observer      P   Second observer      C   Compare",
+                L"B   Bookmarks      ↑ ↓   Navigate menu      Enter   Choose",
+                L"Space   Play / pause      , .   Step time      F   Speed      T   Trails",
+                L"Backspace   Back      Home   Restart      H   Hide panels",
+                L"Click twice or scroll into a point. Right-drag to orbit.",
+                L"F1 or V   Help      Esc   Close menu or cancel travel"};
             for(auto t:lines){y+=28;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
         }
-        int count=menu==4?int(marks.size()+1):int(world.obs.size());
+        int count=rowCount();
         float w=menu==4?294.f:165.f;
         box({x-5,y-5,x+w+5,y+count*38.f+5},0x060e19,9);
         for(int i=0;i<count;i++,y+=38){
@@ -420,6 +502,7 @@ struct App: Immersion {
             if(menu==4)button(r,i?node(marks[i-1].focus).name+L"   /   "+world.obs[marks[i-1].view].name+
                 L"   ·   "+to_wstring(lround(marks[i-1].time*100))+L"%":L"+   Save current view",Restore,!i,i-1);
             else button(r,world.obs[i].name,Choose,i==(menu==1?s.view:s.second),i);
+            if(i==rowIndex)outline(r,gold,6);
         }
     }
     void draw(){
@@ -479,7 +562,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     case WM_PAINT:{PAINTSTRUCT ps;BeginPaint(h,&ps);EndPaint(h,&ps);a.dirty=true;return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_TIMER:a.tick();if(a.dirty)a.draw();return 0;
-    case WM_KEYDOWN:if(!(lp&(1<<30))||wp==VK_LEFT||wp==VK_RIGHT)a.key(wp);return 0;
+    case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0);return 0;
     case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
     case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
     case WM_LBUTTONUP:case WM_RBUTTONUP:ReleaseCapture();return 0;
@@ -511,6 +594,37 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.reset();
         if(testing){
             testWorld(app.world);
+            app.key('W');check(app.s.eye.z>0);
+            float yaw=app.s.yaw;app.key('L');check(app.s.yaw>yaw);
+            app.key(VK_OEM_PERIOD);check(app.s.time>0&&!app.playing);
+            app.key(VK_HOME);
+            app.key(VK_RIGHT);
+            int first=app.selected;
+            check(first!=app.s.focus);
+            app.key(VK_PRIOR);app.key(VK_UP);
+            check(app.flight.goal==.4f&&app.flight.target==first);
+            app.key(VK_DOWN);app.key(VK_ESCAPE);
+            check(!app.flight.active());
+            app.key(VK_RIGHT);
+            for(int i=0;i<5;i++)app.key(VK_PRIOR,i!=0);
+            for(int i=0;i<100;i++)app.advance(.016f);
+            check(app.s.focus==first&&app.history.size()==1);
+            app.key(VK_NEXT);
+            for(int i=0;i<4;i++)app.key(VK_DOWN,true);
+            for(int i=0;i<100;i++)app.advance(.016f);
+            check(!app.flight.active()&&app.history.empty());
+            app.key('O');app.key(VK_DOWN);app.key(VK_RETURN);
+            check(app.s.view==1&&app.menu==0);
+            app.key('P');app.key(VK_UP);app.key(VK_RETURN);
+            check(app.s.compare&&app.s.second==1);
+            app.key('B');app.key(VK_RETURN);app.key(VK_ESCAPE);
+            check(app.marks.size()==1);app.marks.clear();
+            app.key('1');
+            for(int i=0;i<10;i++)app.key(VK_OEM_4);
+            check(!app.s.weight[0]&&app.s.frame!=0);
+            app.key('1');check(app.s.weight[0]==1);
+            app.key('V');app.key(VK_RIGHT);check(app.selected==app.s.focus);
+            app.key(VK_ESCAPE);app.reset();
             int root=app.s.focus,child=app.world.id(L"Drawing");
             app.flight.scroll(child,2);
             for(int i=0;i<70;i++)app.advance(.016f);
@@ -538,7 +652,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         check(RegisterClass(&wc)!=0);
         RECT area;SystemParametersInfo(SPI_GETWORKAREA,0,&area,0);
         int w=min(1560L,area.right-area.left),h=min(980L,area.bottom-area.top);
-        app.hwnd=CreateWindow(wc.lpszClassName,L"Journey in Perspectives",WS_OVERLAPPEDWINDOW,
+        app.hwnd=CreateWindow(wc.lpszClassName,L"Journey in Perspectives   |   V for shortcuts",WS_OVERLAPPEDWINDOW,
             (area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,nullptr,nullptr,instance,nullptr);
         check(app.hwnd!=nullptr);
         app.init(app.hwnd);

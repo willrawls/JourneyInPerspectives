@@ -29,6 +29,23 @@ The light filaments, shells and glints are generated at render time. Camera angl
 
 For a second build while the main window is open, run `cmd.exe /d /c build.cmd preview`. The second executable and its JSON file go in `build\preview`.
 
+## Keyboard navigation
+
+Press **V** for the shortcut guide on laptops. Select a point with Left or Right. Tap Up or Page Up five times to fly inside, or hold the key to finish one passage. Down or Page Down reverses it. When the center is selected, the same keys magnify the view or retrace a visit. Enter jumps directly to the selected point. Escape cancels an approach.
+
+| Keys | Action |
+| --- | --- |
+| I / K, J / L | Tilt and turn |
+| + / − | Adjust magnification without entering a point |
+| W / S, A / D, Q / E | Move forward / back, left / right, down / up. Taps and holds both work |
+| 1, 2, 3, 4 | Select Physical, Somatic, Informational or Subjective axes and re-enable that space if hidden |
+| [ / ] | Lower or raise active influence by ten percentage points. Tap for the last step to zero |
+| O / P | Choose primary or secondary observer. P opens Compare |
+| B | Open bookmarks to save or restore a view |
+| Up / Down, Enter, Escape | Highlight a menu item, choose it or dismiss the menu |
+| Comma / period | Pause and step time backward / forward |
+| F / T | Cycle playback speed or toggle trails |
+
 ## First journey
 
 1. Begin at William. Click Drawing to inspect it and click again to enter.
@@ -64,4 +81,4 @@ Edit universe.json and rebuild to change the demo. Each node has a unique name, 
 
 Each contribution uses the observer gain, the group slider and an emphasis on the active frame. The timeline adds a deterministic cyclic variation to coordinates over 36 seconds at normal speed. The graph, observer weights and motion are illustrative. No personal records, live AI, measured probabilities or external services are involved. The executable reads its adjacent JSON and stores bookmarks locally in %LOCALAPPDATA%\JourneyInPerspectives\views.txt.
 
-The tests check graph reachability, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking and navigation history.
+The tests check graph reachability, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking, keyboard controls and navigation history.

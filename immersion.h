@@ -8,7 +8,12 @@ struct Passage {
     bool active()const{return target>=0;}
     void scroll(int point,float ticks){
         if(!active() && ticks>0)target=point;
-        if(active())goal=clamp(goal+ticks*.2f,0.f,1.f);
+        if(active()){
+            goal=clamp(goal+ticks*.2f,0.f,1.f);
+            // Repeated fifths can leave a floating-point residue at either end.
+            if(goal<.00001f)goal=0;
+            if(goal>.99999f)goal=1;
+        }
     }
     bool step(float dt){
         if(!active())return false;
