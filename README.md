@@ -19,6 +19,16 @@ The script finds MSVC with vswhere, compiles a C++20 executable, copies universe
 
 Visual Studio can also open the folder as a CMake project. Use MSVC and an out-of-source build under out. Rendering uses Direct3D 11, Direct2D and DirectWrite with a WARP fallback.
 
+## Travel through a point
+
+Hover over a neighboring point or its label and scroll forward. The first wheel step locks onto that destination. Its own live network opens inside a curved lens as nearby points sweep outward. Pause halfway to look around, reverse the wheel to withdraw, or continue through (five standard wheel steps). Press Escape to cancel a partial approach.
+
+After arrival, scroll back at the default zoom to return or use Backspace. Scroll over empty space with no neighbor selected to adjust magnification. R recenters the camera. H gives the scene the full window. In Compare, each observer sees the same destination through its own projection.
+
+The light filaments, shells and glints are generated at render time. Camera angle, observer, point and simulated time affect the surrounding light. These artistic cues are separate from the navigable points, which have name labels. No generated image files are required.
+
+For a second build while the main window is open, run `cmd.exe /d /c build.cmd preview`. The second executable and its JSON file go in `build\preview`.
+
 ## First journey
 
 1. Begin at William. Click Drawing to inspect it and click again to enter.
@@ -31,7 +41,7 @@ Visual Studio can also open the folder as a CMake project. Use MSVC and an out-o
 | --- | --- |
 | Click, then click again or press Enter | Inspect, then enter a point |
 | Left and right arrows | Select nearby points, including ones outside the viewport |
-| Right drag and scroll wheel | Rotate and zoom |
+| Right drag and scroll wheel | Rotate, zoom or travel through a point |
 | W / S, A / D, Q / E | Move forward / back, left / right, down / up |
 | R, Backspace, Home | Recenter, go back, start over |
 | Tab or click a space title | Switch the active coordinate frame |
@@ -54,4 +64,4 @@ Edit universe.json and rebuild to change the demo. Each node has a unique name, 
 
 Each contribution uses the observer gain, the group slider and an emphasis on the active frame. The timeline adds a deterministic cyclic variation to coordinates over 36 seconds at normal speed. The graph, observer weights and motion are illustrative. No personal records, live AI, measured probabilities or external services are involved. The executable reads its adjacent JSON and stores bookmarks locally in %LOCALAPPDATA%\JourneyInPerspectives\views.txt.
 
-The tests check graph reachability, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points and navigation history.
+The tests check graph reachability, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking and navigation history.

@@ -2,14 +2,14 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
-#include "graphics.h"
+#include "immersion.h"
 #include <functional>
 #include <sstream>
 
 enum Action {NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide};
 struct Hit {R rect; Action action; int index;};
-struct App: Graphics {
+struct App: Immersion {
     HWND hwnd{};
     World world;
     State s;
@@ -24,7 +24,7 @@ struct App: Graphics {
     ULONGLONG last=0;
     const Node& node(int i) const{return world.nodes[i];}
     void reset(){
-        s=State{};s.focus=world.id(L"William");s.second=min(2,int(world.obs.size())-1);
+        flight={};s=State{};s.focus=world.id(L"William");s.second=min(2,int(world.obs.size())-1);
         selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
     }
     void bookmarks(bool save){
@@ -54,6 +54,7 @@ struct App: Graphics {
         }
     }
     void enter(int i){
+        flight={};
         menu=0;
         if(i!=s.focus){
             history.push_back(s);
@@ -62,6 +63,7 @@ struct App: Graphics {
         selected=i;s.eye={};s.zoom=1;
     }
     void previous(){
+        if(flight.active()){flight={};selected=s.focus;return;}
         if(history.empty())return;
         s=history.back();history.pop_back();selected=s.focus;arrival=0;
     }
@@ -86,6 +88,7 @@ struct App: Graphics {
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
         if(it==hits.rend()){menu=0;return;}
         auto h=*it;int i=h.index,old=menu;menu=0;
+        if(h.action==Weight||h.action==Restore)flight={};
         switch(h.action){
         case NodeHit:
             if(twice&&i!=selected)break;
@@ -118,6 +121,9 @@ struct App: Graphics {
     }
     void key(WPARAM k){
         dirty=true;
+        if(flight.active()&&(k==VK_LEFT||k==VK_RIGHT||k==VK_ESCAPE)){
+            flight={};selected=s.focus;return;
+        }
         switch(k){
         case VK_ESCAPE:if(menu)menu=0;else if(clean)clean=false;else previous();break;
         case VK_HOME:reset();break;
@@ -142,11 +148,12 @@ struct App: Graphics {
         auto now=GetTickCount64();
         float dt=min(.08f,(now-last)*.001f);last=now;
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        advance(dt);
         if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
         if(playing){s.time=fmodf(s.time+1+speed*dt/36,1);dirty=true;}
         auto down=[](int key){return int(GetKeyState(key)<0);};
         V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
-        if(!menu&&v.length()>0){
+        if(!menu&&!flight.active()&&v.length()>0){
             s.eye=s.eye+v*(dt*.75f/s.zoom);
             s.eye.z=clamp(s.eye.z,-4.f,2.4f);
             dirty=true;
@@ -177,11 +184,99 @@ struct App: Graphics {
         }
         dot(o,3,white);
     }
+    Passage flight;
+    ULONGLONG arrived=0;
+    void wheel(P p,float ticks){
+        if(menu||drag.action!=Close)return;
+        float x=clean?W:W-274;
+        if(!inside({0,clean?0.f:60.f,x,clean?H:H-98},p))return;
+        if(ticks>0 && GetTickCount64()-arrived<350)return;
+        dirty=true;
+        int target=-1;
+        for(auto it=hits.rbegin();it!=hits.rend();++it){
+            if(inside(it->rect,p)){
+                if(it->action!=NodeHit)return;
+                target=it->index;break;
+            }
+        }
+        if(target<0&&selected!=s.focus)target=selected;
+        if(target==s.focus)target=-1;
+        if(flight.active()||(ticks>0&&target>=0)){
+            flight.scroll(target,ticks);
+            selected=flight.target;
+            return;
+        }
+        if(ticks<0 && s.zoom<=1 && !history.empty()){
+            State child=s;
+            previous();
+            auto n=s.neighbors(world);
+            if(find(n.begin(),n.end(),child.focus)!=n.end()){
+                selected=child.focus;
+                flight={selected,1,clamp(1+ticks*.2f,0.f,.98f)};
+            }
+            arrival=1;
+            return;
+        }
+        s.zoom=clamp(s.zoom*powf(1.12f,ticks),.22f,7.f);
+    }
+    void advance(float dt){
+        if(!flight.active())return;
+        dirty=true;
+        if(flight.step(dt)){
+            int i=flight.target;
+            enter(i);arrival=1;arrived=GetTickCount64();
+        }
+    }
     void scene(R r,int view){
         rt->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);
         float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
         P center{r.left+w*.5f,r.top+h*.47f};
+        float depth=flight.depth;
+        float curl=ramp(depth);
+        auto anchor=[&](V v){
+            float f=u*.41f*s.zoom*3.5f/max(.45f,3.5f+v.z);
+            return P{center.x+v.x*f,center.y-v.y*f};
+        };
+        P target=flight.active()?anchor(s.point(world,flight.target,view,s.time)):center;
+        P destination=lerp2(target,center,ramp(depth*1.6f));
+        if(depth<.96f)mapScene(r,view,center,target,destination,curl);
+        if(flight.active()&&depth>0){
+            // Clip a second, live projection to the expanding glass boundary.
+            // Both observers use the same destination ID, with distinct coordinates.
+            float radius=12+u*.59f*depth*depth+.56f*max(w,h)*powf(depth,5);
+            C tint=colors[node(flight.target).group];
+            ComPtr<ID2D1EllipseGeometry> clip;
+            ok(factory->CreateEllipseGeometry(Ellipse(destination,radius,radius),&clip));
+            rt->PushLayer(LayerParameters(InfiniteRect(),clip.Get()),nullptr);
+            box(r,0x040915);
+            auto old=s;
+            s.focus=flight.target;s.eye={};s.zoom=1;
+            float scaleIn=min(1.f,2*radius/u);
+            auto xf=Matrix3x2F::Translation(-center.x,-center.y)*
+                Matrix3x2F::Scale(scaleIn,scaleIn)*
+                Matrix3x2F::Translation(destination.x,destination.y);
+            rt->SetTransform(xf);
+            mapScene(r,view,center,center,center,0);
+            rt->SetTransform(Matrix3x2F::Identity());
+            s=old;
+            rt->PopLayer();
+            lens(destination,radius,tint,1-ramp((depth-.78f)*5));
+            if(!clean){
+                S msg=node(flight.target).name+L"    ·    Scroll in to enter   /   out to return";
+                R boxR{center.x-min(174.f,w*.49f),r.bottom-44,center.x+min(174.f,w*.49f),r.bottom-12};
+                box(boxR,0x081222,12,.92f);label(msg,boxR,12,tint,true,true);
+            }
+        }
+        if(!clean&&!flight.active())compass(r);
+        label(world.obs[view].name+L"   /   "+groups[s.frame],{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
+        rt->PopAxisAlignedClip();
+    }
+    void mapScene(R r,int view,P center,P target,P destination,float curl){
+        float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
         C tone=colors[node(s.focus).group];
+        bool inner=flight.active()&&s.focus==flight.target;
+        float travel=inner?flight.depth-1:curl;
+        vault(r,lerp2(center,destination,curl),s,view,tone,travel);
         glow({center.x-w*.35f,center.y-h*.2f},u*.78f,0x225180,.23f);
         glow({center.x+w*.36f,center.y+h*.33f},u*.67f,0x482862,.24f);
         for(auto a:stars){
@@ -192,15 +287,16 @@ struct App: Graphics {
         auto loc=[&](int i,float t){
             auto v=s.point(world,i,view,t);
             float f=u*.41f*magnify*3.5f/max(.45f,3.5f+v.z);
-            return P{center.x+f*v.x,center.y-f*v.y};
+            P q{center.x+f*v.x,center.y-f*v.y};
+            if(!curl)return q;
+            float dx=q.x-target.x,dy=q.y-target.y;
+            float d=hypotf(dx,dy)/u;
+            float spread=1+curl*(2.2f+1.6f/(d+.22f));
+            float theta=curl*.6f/(1+d);
+            return P{destination.x+spread*(dx*cosf(theta)-dy*sinf(theta)),
+                     destination.y+spread*(dx*sinf(theta)+dy*cosf(theta))};
         };
         P origin=loc(s.focus,s.time);
-        for(int j=0;j<6;j++){
-            rt->SetTransform(Matrix3x2F::Rotation(-26+j*11.f,origin));
-            rt->DrawEllipse(Ellipse(origin,u*(.36f+j*.009f)*magnify,u*(.19f+j*.015f)*magnify),
-                ink(tone,.11f),.8f);
-        }
-        rt->SetTransform(Matrix3x2F::Identity());
         auto nearIds=s.neighbors(world);
         if(nearIds.empty())label(L"No visible links. Go back or raise another space.",
             {r.left+5,r.top+40,r.right-5,r.top+68},13,gold,true,true);
@@ -230,14 +326,15 @@ struct App: Graphics {
             float size=root?18.f:clamp(8.f-s.point(world,i,view,s.time).z*2,4.f,14.f);
             glow(p,size*5,c,.55f);glow(p,size*2,c,.82f);
             ring(p,size*1.33f,c,.73f);ring(p,size*1.57f,c,.22f);
+            if(root)lens(p,size*1.6f,c,.88f);
             if(sel)ring(p,size*1.92f,white,.95f);
             dot(p,size*.76f,c,.6f);dot(p,size*.43f,white,.95f);
             dot({p.x-size*.22f,p.y-size*.24f},size*.17f,white);
-            hit({p.x-size-5,p.y-size-5,p.x+size+5,p.y+size+5},NodeHit,i);
+            if(!flight.active())hit({p.x-size-5,p.y-size-5,p.x+size+5,p.y+size+5},NodeHit,i);
             taken.push_back({p.x-size-4,p.y-size-4,p.x+size+4,p.y+size+4});
         }
         for(auto [i,p]:pts){
-            if(!inside(r,p))continue;
+            if(!inside(r,p)||(flight.active()&&(!inner||flight.depth<.55f)))continue;
             auto& n=node(i);bool root=i==s.focus,sel=i==selected;
             float half=max(31.f,10+4.4f*n.name.size()),x=clamp(p.x,r.left+half+4,r.right-half-4);
             R tag{};
@@ -251,11 +348,8 @@ struct App: Graphics {
             C c=colors[n.group];
             line(p,{x,(tag.top+tag.bottom)/2},c,.42f);
             box(tag,0x0a1423,6,.95f);outline(tag,sel?c:edge,6);
-            label(n.name,tag,root?15:13,sel?white:c,true,true);hit(tag,NodeHit,i);
+            label(n.name,tag,root?15:13,sel?white:c,true,true);if(!flight.active())hit(tag,NodeHit,i);
         }
-        if(!clean)compass(r);
-        label(world.obs[view].name+L"   /   "+groups[s.frame],{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
-        rt->PopAxisAlignedClip();
     }
     void panel(float x){
         box({x,60,W,H},0xb1422);
@@ -290,6 +384,7 @@ struct App: Graphics {
             box({b-74,y+10,b,y+13},edge,2);
             box({b-74,y+10,b-74+n.c[k]*74,y+13},c,2);
         }
+        if(H>745)label(L"Scroll over a point to travel inside.\nScroll back to retrace your path.",row(684,52),13,gold,true,false,true);
         if(H>680)label(L"Click a space name to switch axes.\nDrag its slider to zero to hide it.",row(625,50),12,dim,false,false,true);
     }
     void popup(){
@@ -303,7 +398,7 @@ struct App: Graphics {
             label(L"Explore a perspective",{x+25,y+10,x+420,y+58},22,white,true);
             const wchar_t* lines[]={
                 L"Click a point to inspect. Click again to enter.",
-                L"Right drag    Orbit the scene      Wheel    Zoom",
+                L"Right drag to orbit. Scroll over a point to enter or back out.",
                 L"W S    Forward / back     A D    Left / right     Q E    Down / up",
                 L"← →    Cycle nearby points       Enter    Visit selection",
                 L"Tab    Change axes       R    Recenter       H    Hide panels",
@@ -397,8 +492,9 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
         if(a.drag.action!=Close)a.change(a.drag,p);
         a.mouse=p;a.dirty=true;return 0;
     case WM_MOUSEWHEEL:
-        a.s.zoom=clamp(a.s.zoom*powf(1.12f,GET_WHEEL_DELTA_WPARAM(wp)/120.f),.22f,7.f);
-        a.dirty=true;return 0;
+        {POINT pt{short(LOWORD(lp)),short(HIWORD(lp))};ScreenToClient(h,&pt);
+        a.wheel({pt.x/a.scale,pt.y/a.scale},GET_WHEEL_DELTA_WPARAM(wp)/120.f);}
+        return 0;
     case WM_DESTROY:PostQuitMessage(0);return 0;
     }
     return DefWindowProc(h,msg,wp,lp);
@@ -415,6 +511,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.reset();
         if(testing){
             testWorld(app.world);
+            int root=app.s.focus,child=app.world.id(L"Drawing");
+            app.flight.scroll(child,2);
+            for(int i=0;i<70;i++)app.advance(.016f);
+            check(app.flight.target==child&&app.s.focus==root&&app.flight.depth==.4f);
+            app.flight.scroll(root,-2);
+            for(int i=0;i<70;i++)app.advance(.016f);
+            check(!app.flight.active()&&app.history.empty());
+            app.flight.scroll(child,2);app.flight.scroll(root,3);
+            for(int i=0;i<100;i++)app.advance(.016f);
+            check(app.s.focus==child&&app.history.size()==1&&!app.flight.active());
+            app.previous();check(app.s.focus==root);
             app.enter(app.world.id(L"Drawing"));app.enter(app.world.id(L"AI"));app.previous();
             check(app.s.focus==app.world.id(L"Drawing"));app.previous();
             check(app.s.focus==app.world.id(L"William"));
