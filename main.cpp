@@ -1,0 +1,446 @@
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shlobj.h>
+#include "graphics.h"
+#include <functional>
+#include <sstream>
+
+enum Action {NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+             Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide};
+struct Hit {R rect; Action action; int index;};
+struct App: Graphics {
+    HWND hwnd{};
+    World world;
+    State s;
+    vector<State> history,marks;
+    filesystem::path file;
+    vector<Hit> hits;
+    int selected=0,menu=0;
+    bool playing=false,trails=true,looking=false,clean=false,dirty=true;
+    float speed=1,arrival=1;
+    P mouse{};
+    Hit drag{{},Close,0};
+    ULONGLONG last=0;
+    const Node& node(int i) const{return world.nodes[i];}
+    void reset(){
+        s=State{};s.focus=world.id(L"William");s.second=min(2,int(world.obs.size())-1);
+        selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
+    }
+    void bookmarks(bool save){
+        if(file.empty())return;
+        if(save){
+            ofstream out(file);
+            for(auto& m:marks){
+                out<<winrt::to_string(node(m.focus).name)<<'\n'<<m.view<<' '<<m.second<<' '<<m.compare<<' '<<m.frame;
+                for(auto w:m.weight)out<<' '<<w;
+                out<<' '<<m.time<<' '<<m.yaw<<' '<<m.pitch<<' '<<m.zoom<<' '<<m.eye.x<<' '<<m.eye.y<<' '<<m.eye.z<<'\n';
+            }
+            out.flush();
+            if(!out)MessageBox(hwnd,L"Could not save local bookmarks.",L"Journey",MB_OK);
+        }else{
+            ifstream in(file);string name,row;
+            while(getline(in,name)&&getline(in,row)&&marks.size()<8){
+                State m;istringstream stream(row);
+                stream>>m.view>>m.second>>m.compare>>m.frame;
+                for(auto& w:m.weight)stream>>w;
+                if(!(stream>>m.time>>m.yaw>>m.pitch>>m.zoom>>m.eye.x>>m.eye.y>>m.eye.z))continue;
+                auto it=world.ids.find(winrt::to_hstring(name).c_str());
+                if(it==world.ids.end()||m.view<0||m.second<0||max(m.view,m.second)>=int(world.obs.size())||
+                   m.frame<0||m.frame>3||m.weight[m.frame]<=0||m.zoom<=0)continue;
+                m.focus=it->second;
+                if(m.visible(world,m.focus))marks.push_back(m);
+            }
+        }
+    }
+    void enter(int i){
+        menu=0;
+        if(i!=s.focus){
+            history.push_back(s);
+            s.focus=i;arrival=0;
+        }
+        selected=i;s.eye={};s.zoom=1;
+    }
+    void previous(){
+        if(history.empty())return;
+        s=history.back();history.pop_back();selected=s.focus;arrival=0;
+    }
+    void hit(R r,Action a,int i=0){hits.push_back({r,a,i});}
+    void button(R r,const S& title,Action a,bool active=false,int i=0){
+        bool hover=inside(r,mouse);
+        box(r,active?0x204555:hover?0x213246:card,6);
+        outline(r,active?0x398294:hover?0x486077:edge,6);
+        label(title,r,13,active?sky:white,true,true);
+        hit(r,a,i);
+    }
+    void change(Hit h,P p){
+        float f=clamp((p.x-h.rect.left)/(h.rect.right-h.rect.left),0.f,1.f);
+        if(h.action==Timeline){s.time=f;playing=false;}
+        if(h.action==Weight){
+            s.setWeight(world,h.index,f<.025f?0:f>.975f?1:f);
+            if(!s.visible(world,selected))selected=s.focus;
+        }
+    }
+    void click(P p,bool twice){
+        dirty=true;
+        auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
+        if(it==hits.rend()){menu=0;return;}
+        auto h=*it;int i=h.index,old=menu;menu=0;
+        switch(h.action){
+        case NodeHit:
+            if(twice&&i!=selected)break;
+            if(twice||selected==i||clean)enter(i);else selected=i;break;
+        case Enter: enter(selected);break;
+        case Previous: previous();break;
+        case Start:reset();break;
+        case Reset:enter(s.focus);s.yaw=.55f;s.pitch=.31f;break;
+        case ObserverA:menu=old==1?0:1;break;
+        case ObserverB:menu=old==2?0:2;break;
+        case Choose:(old==2?s.second:s.view)=i;break;
+        case Compare:s.compare=!s.compare;
+            if(s.compare&&s.view==s.second)s.second=(s.view+1)%int(world.obs.size());break;
+        case Frame:s.frame=i;if(!s.weight[i])s.weight[i]=1;break;
+        case Weight:case Timeline:drag=h;SetCapture(hwnd);change(h,p);break;
+        case Play:playing=!playing;break;
+        case Rate:speed=speed==1?2.f:speed==2?-1.f:1.f;break;
+        case Trails:trails=!trails;break;
+        case Help:menu=old==3?0:3;break;
+        case Hide:clean=!clean;break;
+        case Save:menu=old==4?0:4;break;
+        case Restore:
+            if(i<0){
+                marks.insert(marks.begin(),s);if(marks.size()>8)marks.pop_back();
+                bookmarks(true);menu=4;
+            }else{history.push_back(s);s=marks[i];selected=s.focus;playing=false;}
+            break;
+        default:break;
+        }
+    }
+    void key(WPARAM k){
+        dirty=true;
+        switch(k){
+        case VK_ESCAPE:if(menu)menu=0;else if(clean)clean=false;else previous();break;
+        case VK_HOME:reset();break;
+        case VK_BACK:previous();break;
+        case VK_RETURN:enter(selected);break;
+        case VK_TAB:do{s.frame=(s.frame+1)%4;}while(!s.weight[s.frame]);break;
+        case VK_SPACE:playing=!playing;break;
+        case 'C':s.compare=!s.compare;
+            if(s.compare&&s.view==s.second)s.second=(s.view+1)%int(world.obs.size());break;
+        case 'R':enter(s.focus);s.yaw=.55f;s.pitch=.31f;break;
+        case 'H':clean=!clean;menu=0;break;
+        case VK_F1:menu=menu==3?0:3;break;
+        case VK_LEFT:case VK_RIGHT:{
+            auto n=s.neighbors(world);
+            n.insert(n.begin(),s.focus);
+            int j=int(find(n.begin(),n.end(),selected)-n.begin());
+            selected=n[(j+n.size()+(k==VK_LEFT?-1:1))%n.size()];
+        }break;
+        }
+    }
+    void tick(){
+        auto now=GetTickCount64();
+        float dt=min(.08f,(now-last)*.001f);last=now;
+        if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
+        if(playing){s.time=fmodf(s.time+1+speed*dt/36,1);dirty=true;}
+        auto down=[](int key){return int(GetKeyState(key)<0);};
+        V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
+        if(!menu&&v.length()>0){
+            s.eye=s.eye+v*(dt*.75f/s.zoom);
+            s.eye.z=clamp(s.eye.z,-4.f,2.4f);
+            dirty=true;
+        }
+    }
+    void compass(R r){
+        P o{r.left+105,r.bottom-78};
+        box({r.left+9,r.bottom-152,r.left+209,r.bottom-6},0x081222,9,.86f);
+        vector<R> captions;
+        for(int j=0;j<4;j++){
+            int k=s.frame*4+j;
+            V v=World::basis(k,s.frame).rotate(s.yaw,s.pitch);
+            P end{o.x+v.x*55,o.y-v.y*47};
+            C c=j==3?gold:colors[s.frame];
+            line(o,end,c,.85f,1.4f);dot(end,2.4f,c);
+            float x=end.x+(v.x>=0?6:-83),y=end.y+(v.y>0?-12:12);
+            x=clamp(x,r.left+12,r.left+128);
+            R tag{};
+            for(int i=0;i<16;i++){
+                float cy=clamp(y+(i%2?-1:1)*((i+1)/2)*17.f,o.y-62,o.y+60);
+                tag={x,cy-8,x+82,cy+8};
+                if(none_of(captions.begin(),captions.end(),[&](R a){
+                    return a.left<tag.right&&a.right>tag.left&&a.top<tag.bottom&&a.bottom>tag.top;
+                }))break;
+            }
+            captions.push_back(tag);
+            label(S(1,L"XYZW"[j])+L"  "+axes[k],tag,11,c,true);
+        }
+        dot(o,3,white);
+    }
+    void scene(R r,int view){
+        rt->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);
+        float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
+        P center{r.left+w*.5f,r.top+h*.47f};
+        C tone=colors[node(s.focus).group];
+        glow({center.x-w*.35f,center.y-h*.2f},u*.78f,0x225180,.23f);
+        glow({center.x+w*.36f,center.y+h*.33f},u*.67f,0x482862,.24f);
+        for(auto a:stars){
+            float x=a.x-s.yaw*.06f-s.eye.x*.06f*a.z,y=a.y+s.pitch*.1f+s.eye.y*.06f*a.z;
+            dot({r.left+w*(x-floorf(x)),r.top+h*(y-floorf(y))},.32f+a.z*.72f,white,.13f+.36f*a.z);
+        }
+        float magnify=s.zoom*(1+.55f*powf(1-arrival,3));
+        auto loc=[&](int i,float t){
+            auto v=s.point(world,i,view,t);
+            float f=u*.41f*magnify*3.5f/max(.45f,3.5f+v.z);
+            return P{center.x+f*v.x,center.y-f*v.y};
+        };
+        P origin=loc(s.focus,s.time);
+        for(int j=0;j<6;j++){
+            rt->SetTransform(Matrix3x2F::Rotation(-26+j*11.f,origin));
+            rt->DrawEllipse(Ellipse(origin,u*(.36f+j*.009f)*magnify,u*(.19f+j*.015f)*magnify),
+                ink(tone,.11f),.8f);
+        }
+        rt->SetTransform(Matrix3x2F::Identity());
+        auto nearIds=s.neighbors(world);
+        if(nearIds.empty())label(L"No visible links. Go back or raise another space.",
+            {r.left+5,r.top+40,r.right-5,r.top+68},13,gold,true,true);
+        vector<pair<int,P>> pts{{s.focus,origin}};
+        for(auto i:nearIds){
+            auto p=loc(i,s.time);
+            pts.emplace_back(i,p);
+            C c=colors[node(i).group];
+            for(int j=-2;j<=2;j++)
+                thread(origin,p,c,(i%2?1:-1)*(.24f+j*.041f),j? .13f:i==selected?.95f:.52f,j? .8f:1.4f);
+            if(trails){
+                P prev=p;
+                for(int k=1;k<=16;k++){
+                    P q=loc(i,s.time-k*.009f);
+                    line(prev,q,c,.56f*(1-k/17.f),1.5f);prev=q;
+                }
+            }
+        }
+        for(auto [i,p]:pts)if(i!=s.focus)
+            for(auto [j,q]:pts)if(j!=s.focus&&j!=i&&find(node(i).links.begin(),node(i).links.end(),j)!=node(i).links.end())
+                thread(p,q,colors[node(i).group],.24f,.21f);
+        vector<R> taken;
+        if(!clean)taken.push_back({r.left,r.bottom-153,r.left+210,r.bottom});
+        for(auto [i,p]:pts){
+            bool root=i==s.focus,sel=i==selected;
+            C c=colors[node(i).group];
+            float size=root?18.f:clamp(8.f-s.point(world,i,view,s.time).z*2,4.f,14.f);
+            glow(p,size*5,c,.55f);glow(p,size*2,c,.82f);
+            ring(p,size*1.33f,c,.73f);ring(p,size*1.57f,c,.22f);
+            if(sel)ring(p,size*1.92f,white,.95f);
+            dot(p,size*.76f,c,.6f);dot(p,size*.43f,white,.95f);
+            dot({p.x-size*.22f,p.y-size*.24f},size*.17f,white);
+            hit({p.x-size-5,p.y-size-5,p.x+size+5,p.y+size+5},NodeHit,i);
+            taken.push_back({p.x-size-4,p.y-size-4,p.x+size+4,p.y+size+4});
+        }
+        for(auto [i,p]:pts){
+            if(!inside(r,p))continue;
+            auto& n=node(i);bool root=i==s.focus,sel=i==selected;
+            float half=max(31.f,10+4.4f*n.name.size()),x=clamp(p.x,r.left+half+4,r.right-half-4);
+            R tag{};
+            for(int j=0;j<24;j++){
+                float y=p.y+(j%2?-1:1)*((root?48:30)+j/2*27.f);
+                tag={x-half,y-12,x+half,y+12};
+                if(tag.top<r.top+38||tag.bottom>r.bottom-4)continue;
+                if(none_of(taken.begin(),taken.end(),[&](R a){return tag.right>a.left&&tag.left<a.right&&tag.bottom>a.top&&tag.top<a.bottom;}))break;
+            }
+            taken.push_back(tag);
+            C c=colors[n.group];
+            line(p,{x,(tag.top+tag.bottom)/2},c,.42f);
+            box(tag,0x0a1423,6,.95f);outline(tag,sel?c:edge,6);
+            label(n.name,tag,root?15:13,sel?white:c,true,true);hit(tag,NodeHit,i);
+        }
+        if(!clean)compass(r);
+        label(world.obs[view].name+L"   /   "+groups[s.frame],{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
+        rt->PopAxisAlignedClip();
+    }
+    void panel(float x){
+        box({x,60,W,H},0xb1422);
+        line({x,60},{x,H},edge);
+        auto& n=node(selected);
+        float l=x+20,b=W-20;
+        auto row=[&](float y,float height=24){return R{l,y,b,y+height};};
+        label(selected==s.focus?L"CURRENT POINT":L"SELECTED POINT",row(74),11,dim,true);
+        label(n.name,row(99,34),24,colors[n.group],true);
+        label(n.note,row(142,65),13,white,false,false,true);
+        button(row(210,33),selected==s.focus?L"Recenter camera":L"Enter "+n.name+L"    →",Enter,true);
+        label(L"SPACE INFLUENCE",row(255),11,dim,true);
+        for(int g=0;g<4;g++){
+            float y=284+g*49.f;
+            C c=colors[g];
+            R title=row(y,22);
+            if(g==s.frame)box({l-6,y+1,l-3,y+21},c,1);
+            label(S(groups[g])+(s.frame==g?L"   ·   axes":L""),title,14,c,true);
+            label(to_wstring(lround(s.weight[g]*100))+L"%",{b-42,y,b+6,y+22},13,white,false,true);
+            hit(title,Frame,g);
+            float end=l+(b-l)*s.weight[g];
+            box(row(y+31,4),edge,2);box({l,y+31,end,y+35},c,2);
+            dot({end,y+33},5,c);hit(row(y+23,21),Weight,g);
+        }
+        label(L"ACTIVE AXES     /     "+S(groups[s.frame]),row(486),12,dim,true);
+        for(int j=0;j<4;j++){
+            float y=515+j*24.f;
+            C c=colors[s.frame];
+            int k=4*s.frame+j;
+            label(S(1,L"XYZW"[j]),row(y),13,c,true);
+            label(axes[k],{l+24,y,b,y+24},13,white);
+            box({b-74,y+10,b,y+13},edge,2);
+            box({b-74,y+10,b-74+n.c[k]*74,y+13},c,2);
+        }
+        if(H>680)label(L"Click a space name to switch axes.\nDrag its slider to zero to hide it.",row(625,50),12,dim,false,false,true);
+    }
+    void popup(){
+        if(!menu)return;
+        float x=menu==1?325:menu==2?568:W-314;
+        float y=54;
+        if(menu==3){
+            box({0,0,W,H},0x020509,0,.65f);
+            x=W/2-240;y=H/2-212;
+            box({x,y,x+480,y+424},card,14);outline({x,y,x+480,y+424},edge,14);
+            label(L"Explore a perspective",{x+25,y+10,x+420,y+58},22,white,true);
+            const wchar_t* lines[]={
+                L"Click a point to inspect. Click again to enter.",
+                L"Right drag    Orbit the scene      Wheel    Zoom",
+                L"W S    Forward / back     A D    Left / right     Q E    Down / up",
+                L"← →    Cycle nearby points       Enter    Visit selection",
+                L"Tab    Change axes       R    Recenter       H    Hide panels",
+                L"C    Compare two observers on the same path",
+                L"Space    Play / pause       Drag the timeline to scrub",
+                L"Backspace    Retrace a visit       Home    Start over",
+                L"Colored curves link points. Fading tails show past positions.",
+                L"Axis bars show the selected point’s seeded values.",
+                L"Bookmarks keep the last eight saved views on this PC."};
+            for(auto t:lines){y+=28;label(t,{x+25,y+32,x+465,y+60},14,dim);}
+            button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
+            return;
+        }
+        int count=menu==4?int(marks.size()+1):int(world.obs.size());
+        float w=menu==4?294.f:165.f;
+        box({x-5,y-5,x+w+5,y+count*38.f+5},0x060e19,9);
+        for(int i=0;i<count;i++,y+=38){
+            R r{x,y,x+w,y+35};
+            if(menu==4)button(r,i?node(marks[i-1].focus).name+L"   /   "+world.obs[marks[i-1].view].name+
+                L"   ·   "+to_wstring(lround(marks[i-1].time*100))+L"%":L"+   Save current view",Restore,!i,i-1);
+            else button(r,world.obs[i].name,Choose,i==(menu==1?s.view:s.second),i);
+        }
+    }
+    void draw(){
+        if(!rt||IsIconic(hwnd))return;
+        dirty=false;hits.clear();rt->BeginDraw();rt->Clear(ColorF(0x060d19));
+        float x=clean?W:W-274,y=clean?0.f:60.f,t=clean?H:H-98;
+        if(s.compare){
+            scene({0,y,x/2,t},s.view);scene({x/2,y,x,t},s.second);
+            line({x/2,y},{x/2,t},edge);
+        }else scene({0,y,x,t},s.view);
+        if(!clean){
+            box({0,0,W,60},0x0b1422);line({0,59},{W,59},edge);
+            ring({27,30},12,gold);ring({32,30},8,sky);dot({26,30},3,white);
+            label(L"Journey in Perspectives",{52,0,256,59},17,white,true);
+            button({253,13,315,47},L"Home",Start);
+            button({325,13,458,47},world.obs[s.view].name+L"    ▾",ObserverA);
+            button({468,13,558,47},L"Compare",Compare,s.compare);
+            if(s.compare)button({568,13,696,47},world.obs[s.second].name+L"    ▾",ObserverB);
+            button({W-249,13,W-142,47},L"Bookmarks",Save,menu==4);
+            button({W-134,13,W-84,47},L"Hide",Hide);
+            button({W-76,13,W-16,47},L"Help",Help);
+            panel(x);
+            box({0,t,x,H},0x0b1422);line({0,t},{x,t},edge);
+            button({15,t+9,80,t+39},L"‹  Back",Previous);
+            S path;
+            for(size_t i=history.size()>3?history.size()-3:0;i<history.size();i++)
+                path+=node(history[i].focus).name+L"   /   ";
+            label(path+node(s.focus).name,{92,t+9,x-112,t+39},13,white,true);
+            button({x-103,t+9,x-15,t+39},L"Recenter",Reset);
+            button({15,t+52,80,t+84},playing?L"Pause":L"Play",Play,playing);
+            button({88,t+52,140,t+84},speed==1?L"1×":speed==2?L"2×":L"−1×",Rate);
+            label(L"Simulated time",{153,t+52,249,t+84},12,dim);
+            float a=255,b=x-151;
+            box({a,t+66,b,t+70},edge,2);box({a,t+66,a+(b-a)*s.time,t+70},gold,2);
+            dot({a+(b-a)*s.time,t+68},6,gold);hit({a,t+52,b,t+84},Timeline);
+            label(to_wstring(lround(s.time*100))+L"%",{b+11,t+52,b+79,t+84},12,gold);
+            button({x-76,t+52,x-15,t+84},L"Trails",Trails,trails);
+        }else button({W-112,10,W-10,42},L"Controls   H",Hide);
+        if(menu){hits.clear();popup();}
+        HRESULT result=rt->EndDraw();
+        if(result==D2DERR_RECREATE_TARGET){resize(hwnd);dirty=true;return;}
+        ok(result);ok(chain->Present(1,0));
+    }
+};
+
+App app;
+LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
+    App& a=app;
+    P p{short(LOWORD(lp))/a.scale,short(HIWORD(lp))/a.scale};
+    switch(msg){
+    case WM_GETMINMAXINFO:reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize={880,620};return 0;
+    case WM_SIZE:if(wp!=SIZE_MINIMIZED){a.resize(h);a.dirty=true;}return 0;
+    case WM_DPICHANGED:{
+        RECT* r=reinterpret_cast<RECT*>(lp);
+        SetWindowPos(h,nullptr,r->left,r->top,r->right-r->left,r->bottom-r->top,SWP_NOZORDER);
+        return 0;}
+    case WM_PAINT:{PAINTSTRUCT ps;BeginPaint(h,&ps);EndPaint(h,&ps);a.dirty=true;return 0;}
+    case WM_ERASEBKGND:return 1;
+    case WM_TIMER:a.tick();if(a.dirty)a.draw();return 0;
+    case WM_KEYDOWN:if(!(lp&(1<<30))||wp==VK_LEFT||wp==VK_RIGHT)a.key(wp);return 0;
+    case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
+    case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
+    case WM_LBUTTONUP:case WM_RBUTTONUP:ReleaseCapture();return 0;
+    case WM_CAPTURECHANGED:a.looking=false;a.drag.action=Close;return 0;
+    case WM_MOUSEMOVE:
+        if(a.looking){
+            a.s.yaw+=(p.x-a.mouse.x)*.008f;
+            a.s.pitch=clamp(a.s.pitch+(p.y-a.mouse.y)*.008f,-1.55f,1.55f);
+        }
+        if(a.drag.action!=Close)a.change(a.drag,p);
+        a.mouse=p;a.dirty=true;return 0;
+    case WM_MOUSEWHEEL:
+        a.s.zoom=clamp(a.s.zoom*powf(1.12f,GET_WHEEL_DELTA_WPARAM(wp)/120.f),.22f,7.f);
+        a.dirty=true;return 0;
+    case WM_DESTROY:PostQuitMessage(0);return 0;
+    }
+    return DefWindowProc(h,msg,wp,lp);
+}catch(...){PostQuitMessage(2);return 0;}
+
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
+    bool testing=S(args)==L"--test";
+    try{
+        winrt::init_apartment(winrt::apartment_type::single_threaded);
+        SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        wchar_t path[32768]{};
+        GetModuleFileName(nullptr,path,32768);
+        app.world.load(filesystem::path(path).parent_path()/L"universe.json");
+        app.reset();
+        if(testing){
+            testWorld(app.world);
+            app.enter(app.world.id(L"Drawing"));app.enter(app.world.id(L"AI"));app.previous();
+            check(app.s.focus==app.world.id(L"Drawing"));app.previous();
+            check(app.s.focus==app.world.id(L"William"));
+            return 0;
+        }
+        PWSTR local=nullptr;
+        if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))){
+            auto dir=filesystem::path(local)/L"JourneyInPerspectives";
+            CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
+            app.file=dir/L"views.txt";app.bookmarks(false);
+        }
+        WNDCLASS wc{};wc.style=CS_DBLCLKS;wc.hInstance=instance;wc.lpfnWndProc=windowProc;
+        wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"JourneyInPerspectives";
+        check(RegisterClass(&wc)!=0);
+        RECT area;SystemParametersInfo(SPI_GETWORKAREA,0,&area,0);
+        int w=min(1560L,area.right-area.left),h=min(980L,area.bottom-area.top);
+        app.hwnd=CreateWindow(wc.lpszClassName,L"Journey in Perspectives",WS_OVERLAPPEDWINDOW,
+            (area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,nullptr,nullptr,instance,nullptr);
+        check(app.hwnd!=nullptr);
+        app.init(app.hwnd);
+        ShowWindow(app.hwnd,SW_SHOW);app.draw();SetTimer(app.hwnd,1,16,nullptr);
+        MSG msg{};
+        while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
+        return int(msg.wParam);
+    }catch(...){
+        if(!testing)MessageBox(nullptr,L"Check universe.json and Direct3D availability.",L"Journey could not start",MB_ICONERROR);
+        return 1;
+    }
+}
