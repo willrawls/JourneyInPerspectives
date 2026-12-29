@@ -1,6 +1,12 @@
 # Journey in Perspectives
 
-Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Seven observer profiles weight the same sixteen coordinates differently.
+Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick William, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
+
+## Inside a point
+
+The application starts full screen on the map. Press **M** to stand inside William, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
+
+Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
 ## Build and run
 
@@ -51,7 +57,7 @@ Press **V** for the shortcut guide on laptops. Select a point with Left or Right
 1. Begin at William. Click Drawing to inspect it and click again to enter.
 2. Follow AI → Mirror → William. Backspace retraces your visits, even around a cycle.
 3. From William follow Memory → Echo → World. Choose Atlas in the top menu, enable Compare and select Echo on the right. Press Space. Both panels share one clock, camera and point of focus.
-4. Drag Physical all the way left. Its points and four coordinates disappear from the projection. If the focus disappears the view moves to a visible neighbor or another visible point. At least one space stays active.
+4. Drag Physical all the way left. Its points and 25 coordinates disappear from the projection. If the focus disappears the view moves to a visible neighbor or another visible point. At least one space stays active.
 5. Click Informational. Rotate the view and watch Association, Abstraction, Relevance and Certainty change direction on the compass. Home restores the starting view.
 
 | Input | Action |
@@ -68,17 +74,35 @@ Press **V** for the shortcut guide on laptops. Select a point with Left or Right
 
 ## How the model works
 
-The active point sits at the origin. Strong curves lead to its outgoing neighbors. Fainter curves connect related neighbors. Fading tails sample earlier positions in the repeating simulation. Axis bars show the selected point's original values. A fourth direction W is projected obliquely into each three-axis frame. Relative distances are compressed for legibility, so screen distance is only a visual cue.
+In the map, the active point sits at the origin. Strong curves lead to its outgoing neighbors. Fainter curves connect related neighbors. Fading tails sample earlier positions in the repeating simulation. Axis bars show the selected point's original values. W and U are oblique directions. Inside a point, link order establishes a spread of directions around the observer. Weighted coordinate differences shift each direction. Relative distances are compressed for legibility, so screen distance is only a visual cue.
 
-Edit universe.json and rebuild to change the demo. Each node has a unique name, a group from 0 to 3, a note, outgoing links by name and 16 hexadecimal digits in coords. Each digit represents one value from 0 to 15. Observer gains follow the same order.
+Edit universe.json and rebuild to change the demo. Each node has a unique name, a group from 0 to 3, a note, an inside interpretation, outgoing links by name and 100 hexadecimal digits in coords. Each digit represents one value from 0 to 15. Observer gains follow the same order.
 
-| Group | X | Y | Z | W |
-| --- | --- | --- | --- | --- |
-| 0 Physical | Position | Extension | Depth | Time |
-| 1 Somatic | Sensation | Intensity | Valence | Persistence |
-| 2 Informational | Association | Abstraction | Relevance | Certainty |
-| 3 Subjective | Identity | Intention | Attention | Awareness |
+| Space | Page | X | Y | Z | W | U |
+| --- | --- | --- | --- | --- | --- | --- |
+| Physical | 1 | Position | Extension | Depth | Time | Scale |
+| Physical | 2 | Mass | Density | Texture | Friction | Rigidity |
+| Physical | 3 | Velocity | Force | Energy | Momentum | Spin |
+| Physical | 4 | Heat | Light | Opacity | Contrast | Hue |
+| Physical | 5 | Distance | Curvature | Symmetry | Volume | Boundary |
+| Somatic | 1 | Sensation | Intensity | Valence | Persistence | Location |
+| Somatic | 2 | Warmth | Pressure | Touch | Vibration | Pain |
+| Somatic | 3 | Tension | Release | Balance | Posture | Effort |
+| Somatic | 4 | Breath | Pulse | Rhythm | Flow | Fatigue |
+| Somatic | 5 | Ease | Comfort | Arousal | Hunger | Stillness |
+| Informational | 1 | Association | Abstraction | Relevance | Certainty | Meaning |
+| Informational | 2 | Novelty | Entropy | Structure | Detail | Noise |
+| Informational | 3 | Context | Similarity | Difference | Affinity | Causality |
+| Informational | 4 | Sequence | Frequency | Recency | Duration | Latency |
+| Informational | 5 | Evidence | Coherence | Ambiguity | Salience | Fidelity |
+| Subjective | 1 | Identity | Intention | Attention | Awareness | Agency |
+| Subjective | 2 | Emotion | Trust | Interest | Curiosity | Surprise |
+| Subjective | 3 | Memory | Familiarity | Empathy | Belonging | Desire |
+| Subjective | 4 | Purpose | Value | Preference | Expectation | Choice |
+| Subjective | 5 | Reflection | Insight | Imagination | Continuity | Presence |
+
+The additional demo coordinates are synthetic variations derived from each point's original four values per group. Legacy 16-digit vectors load into the first four slots of each group. Older bookmarks open in map mode on page one.
 
 Each contribution uses the observer gain, the group slider and an emphasis on the active frame. The timeline adds a deterministic cyclic variation to coordinates over 36 seconds at normal speed. The graph, observer weights and motion are illustrative. No personal records, live AI, measured probabilities or external services are involved. The executable reads its adjacent JSON and stores bookmarks locally in %LOCALAPPDATA%\JourneyInPerspectives\views.txt.
 
-The tests check graph reachability, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking, keyboard controls and navigation history.
+The tests check graph reachability, all 100 projection inputs, full camera turns, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking, keyboard controls and navigation history.

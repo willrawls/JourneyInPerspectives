@@ -8,19 +8,38 @@
 #include <fstream>
 #include <map>
 #include <set>
+#include <source_location>
 #include <string>
 #include <vector>
 
 using namespace std;
 using S = wstring;
-using Channels = array<float,16>;
+using Channels = array<float,100>;
 using Weights = array<float,4>;
 inline constexpr auto groups = array{L"Physical",L"Somatic",L"Informational",L"Subjective"};
 inline constexpr auto axes = array{
-    L"Position",L"Extension",L"Depth",L"Time",
-    L"Sensation",L"Intensity",L"Valence",L"Persistence",
-    L"Association",L"Abstraction",L"Relevance",L"Certainty",
-    L"Identity",L"Intention",L"Attention",L"Awareness"};
+L"Position",L"Extension",L"Depth",L"Time",L"Scale",
+L"Mass",L"Density",L"Texture",L"Friction",L"Rigidity",
+L"Velocity",L"Force",L"Energy",L"Momentum",L"Spin",
+L"Heat",L"Light",L"Opacity",L"Contrast",L"Hue",
+L"Distance",L"Curvature",L"Symmetry",L"Volume",L"Boundary",
+L"Sensation",L"Intensity",L"Valence",L"Persistence",L"Location",
+L"Warmth",L"Pressure",L"Touch",L"Vibration",L"Pain",
+L"Tension",L"Release",L"Balance",L"Posture",L"Effort",
+L"Breath",L"Pulse",L"Rhythm",L"Flow",L"Fatigue",
+L"Ease",L"Comfort",L"Arousal",L"Hunger",L"Stillness",
+L"Association",L"Abstraction",L"Relevance",L"Certainty",L"Meaning",
+L"Novelty",L"Entropy",L"Structure",L"Detail",L"Noise",
+L"Context",L"Similarity",L"Difference",L"Affinity",L"Causality",
+L"Sequence",L"Frequency",L"Recency",L"Duration",L"Latency",
+L"Evidence",L"Coherence",L"Ambiguity",L"Salience",L"Fidelity",
+L"Identity",L"Intention",L"Attention",L"Awareness",L"Agency",
+L"Emotion",L"Trust",L"Interest",L"Curiosity",L"Surprise",
+L"Memory",L"Familiarity",L"Empathy",L"Belonging",L"Desire",
+L"Purpose",L"Value",L"Preference",L"Expectation",L"Choice",
+L"Reflection",L"Insight",L"Imagination",L"Continuity",L"Presence"
+};
+static_assert(axes.size()==Channels{}.size());
 struct V {
     float x=0,y=0,z=0;
     V operator+(V b) const {return {x+b.x,y+b.y,z+b.z};}
@@ -32,16 +51,23 @@ struct V {
         return {x*cosf(a)+z*sinf(a), y*cosf(b)-d*sinf(b), d*cosf(b)+y*sinf(b)};
     }
 };
-struct Node {S name,note; int group; Channels c; vector<int> links;};
+struct Node {S name,note,inside; int group; Channels c; vector<int> links;};
 struct Observer {S name; Channels gain;};
-inline void check(bool ok){if(!ok) throw runtime_error("Invalid universe or failed check");}
+struct CheckFailure:runtime_error{
+    unsigned line;
+    explicit CheckFailure(unsigned n):runtime_error("Invalid universe or failed check"),line(n){}
+};
+inline void check(bool ok,source_location at=source_location::current()){
+    if(!ok)throw CheckFailure(at.line());
+}
 Channels decode(S s){
-    check(s.size()==16);
+    check(s.size()==100||s.size()==16);
+    bool legacy=s.size()==16;
     Channels c{};
-    for(int i=0;i<16;++i){
+    for(int i=0;i<int(s.size());++i){
         auto k=S(L"0123456789abcdef").find(s[i]);
         check(k<16);
-        c[i]=float(k)/15;
+        c[legacy?i/4*25+i%4:i]=float(k)/15;
     }
     return c;
 }
@@ -63,6 +89,7 @@ struct World {
         for(auto v:json.GetNamedArray(L"nodes")){
             auto j=v.GetObject();
             Node n{j.GetNamedString(L"name").c_str(),j.GetNamedString(L"note").c_str(),
+                j.GetNamedString(L"inside",j.GetNamedString(L"note")).c_str(),
                 int(j.GetNamedNumber(L"group")),decode(j.GetNamedString(L"coords").c_str()),{}};
             check(n.group>=0 && n.group<4 && !n.name.empty());
             check(ids.emplace(n.name,int(nodes.size())).second);
@@ -76,29 +103,31 @@ struct World {
         }
         id(L"William");
     }
-    // Each frame contributes four unit directions. The fourth is oblique.
-    static V basis(int axis,int frame){
-        constexpr V unit[]={{1,0,0},{0,1,0},{0,0,1},{-.68f,.46f,-.57f}};
-        int offset=(axis/4-frame+4)%4;
-        return unit[axis%4].rotate(offset*1.37f,offset*.81f);
+    // Four groups of 25 channels, five labeled axes per page.
+    static V basis(int axis,int page){
+        constexpr V unit[]={{1,0,0},{0,1,0},{0,0,1},{-.68f,.46f,-.57f},{.52f,.77f,-.37f}};
+        int offset=(axis/5-page+20)%20;
+        return unit[axis%5].rotate(offset*1.37f,offset*.81f);
     }
-    V project(int i,int view,int frame,const Weights& w,float t) const {
+    V project(int i,int view,int page,const Weights& w,float t) const {
         V sum;
-        for(int k=0;k<16;k++){
-            if(w[k/4]==0) continue;
+        for(int k=0;k<100;k++){
+            if(w[k/25]==0) continue;
             float v=nodes[i].c[k]-.5f;
             // A deterministic illustrative history, independent of wall time.
             float phase=i*1.73f+k*2.3f;
             v+=.15f*(sinf(phase+t*6.283185f)-sinf(phase));
-            float gain=obs[view].gain[k]*w[k/4]*(k/4==frame?1.55f:1);
-            sum=sum+basis(k,frame)*(v*gain);
+            float gain=obs[view].gain[k]*w[k/25]*(k/5==page?1.55f:.33f);
+            sum=sum+basis(k,page)*(v*gain);
         }
         return sum;
     }
 };
 struct State {
     int focus=0,view=0,second=2,frame=0;
-    bool compare=false;
+    bool compare=false,inside=false;
+    int bank=0;
+    int page()const{return 5*frame+bank;}
     Weights weight={1,.8f,1,.75f};
     float time=0,yaw=.55f,pitch=.31f,zoom=1;
     V eye;
@@ -120,8 +149,26 @@ struct State {
         for(int i:world.nodes[focus].links) if(visible(world,i)) out.push_back(i);
         return out;
     }
+    V direction(const World& world,int i,int observer,float t)const{
+        auto& links=world.nodes[focus].links;
+        int j=int(find(links.begin(),links.end(),i)-links.begin());
+        float az=j*6.2831853f/float(links.size());
+        float el=.72f*sinf(j*2.4f);
+        V base{sinf(az)*cosf(el),sinf(el),cosf(az)*cosf(el)};
+        V delta=world.project(i,observer,page(),weight,t)-world.project(focus,observer,page(),weight,t);
+        return base*2.7f+delta*(1.35f/(.7f+delta.length()));
+    }
+    V camera(V v)const{return (v-eye).rotate(-yaw,-pitch);}
+    void face(V target){
+        V v=target-eye;
+        yaw=atan2f(v.x,v.z);
+        pitch=-atan2f(v.y,hypotf(v.x,v.z));
+    }
+    void arrive(int i){
+        focus=i;inside=true;eye={};yaw=pitch=0;zoom=1;
+    }
     V point(const World& world,int i,int observer,float t)const{
-        V p=world.project(i,observer,frame,weight,t)-world.project(focus,observer,frame,weight,t);
+        V p=world.project(i,observer,page(),weight,t)-world.project(focus,observer,page(),weight,t);
         float d=p.length();
         if(d>.0001f) p=p*((.58f+.53f*tanhf(d))/d);
         return p.rotate(yaw,pitch)-eye;
@@ -143,9 +190,26 @@ void testWorld(World world){
     check((pos(0,0)-pos(1,0)).length()>.001f);
     check((pos(0,0)-pos(0,.25f)).length()>.001f);
     check((pos(0,0)-pos(0,1)).length()<.001f);
+    for(int k=0;k<100;k++){
+        auto before=pos(0,0);
+        auto original=world.nodes[p].c[k];
+        world.nodes[p].c[k]+=.1f;
+        check((before-pos(0,0)).length()>.00001f);
+        world.nodes[p].c[k]=original;
+    }
+    for(auto& n:world.nodes)check(!n.inside.empty());
+    State room=s;room.arrive(s.focus);
+    for(int i:room.neighbors(world)){
+        auto ray=room.direction(world,i,0,0);
+        room.face(ray);
+        V front=room.camera(ray);
+        check(front.z>0 && hypotf(front.x,front.y)<.001f);
+        room.yaw+=3.14159265f;room.pitch=-room.pitch;check(room.camera(ray).z<0);
+        room.yaw+=3.14159265f;room.pitch=-room.pitch;check((room.camera(ray)-front).length()<.001f);
+    }
     s.setWeight(world,0,0);
     V old=pos(0,0);
-    world.nodes[p].c[0]+=5;
+    for(int k=0;k<25;k++)world.nodes[p].c[k]+=5;
     check((old-pos(0,0)).length()==0);
     for(int i:s.neighbors(world)) check(world.nodes[i].group!=0);
     s.focus=world.id(L"Paper");

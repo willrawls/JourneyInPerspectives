@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
 project(JourneyInPerspectives LANGUAGES CXX)
-add_executable(JourneyInPerspectives WIN32 main.cpp model.h graphics.h immersion.h universe.json)
+add_executable(JourneyInPerspectives WIN32 main.cpp model.h graphics.h immersion.h panorama.h universe.json)
 target_compile_features(JourneyInPerspectives PRIVATE cxx_std_20)
 target_compile_definitions(JourneyInPerspectives PRIVATE UNICODE _UNICODE)
 target_compile_options(JourneyInPerspectives PRIVATE /utf-8 /W4)
