@@ -51,8 +51,8 @@ struct V {
         return {x*cosf(a)+z*sinf(a), y*cosf(b)-d*sinf(b), d*cosf(b)+y*sinf(b)};
     }
 };
-struct Node {S name,note,inside; int group; Channels c; vector<int> links;};
-struct Observer {S name; Channels gain;};
+struct Node {S name,note,inside; int group; Channels c; vector<int> links; int art=-1;};
+struct Observer {S name; Channels gain; V tint{1,1,1}; float turn=0; vector<int> subjects;};
 struct CheckFailure:runtime_error{
     unsigned line;
     explicit CheckFailure(unsigned n):runtime_error("Invalid universe or failed check"),line(n){}
@@ -80,17 +80,14 @@ struct World {
         ifstream f(file,ios::binary);
         string s((istreambuf_iterator<char>(f)),{});
         auto json=winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(s));
-        for(auto v:json.GetNamedArray(L"observers")){
-            auto j=v.GetObject();
-            obs.push_back({j.GetNamedString(L"name").c_str(),decode(j.GetNamedString(L"gains").c_str())});
-        }
-        check(obs.size()>=2);
+
         vector<vector<S>> links;
         for(auto v:json.GetNamedArray(L"nodes")){
             auto j=v.GetObject();
             Node n{j.GetNamedString(L"name").c_str(),j.GetNamedString(L"note").c_str(),
                 j.GetNamedString(L"inside",j.GetNamedString(L"note")).c_str(),
                 int(j.GetNamedNumber(L"group")),decode(j.GetNamedString(L"coords").c_str()),{}};
+            n.art=int(j.GetNamedNumber(L"art",-1));
             check(n.group>=0 && n.group<4 && !n.name.empty());
             check(ids.emplace(n.name,int(nodes.size())).second);
             nodes.push_back(n);
@@ -101,7 +98,40 @@ struct World {
             for(auto& name:links[i]) nodes[i].links.push_back(id(name));
             check(!nodes[i].links.empty());
         }
+        for(auto v:json.GetNamedArray(L"observers")){
+            auto j=v.GetObject();
+            Observer o;
+            o.name=j.GetNamedString(L"name").c_str();
+            o.gain=decode(j.GetNamedString(L"gains").c_str());
+            if(j.HasKey(L"subjects"))for(auto key:j.GetNamedArray(L"subjects"))
+                o.subjects.push_back(id(key.GetString().c_str()));
+            if(j.HasKey(L"tint")){
+                auto tint=j.GetNamedArray(L"tint");
+                o.tint={float(tint.GetNumberAt(0)),float(tint.GetNumberAt(1)),float(tint.GetNumberAt(2))};
+            }
+            o.turn=float(j.GetNamedNumber(L"turn",0));
+            obs.push_back(o);
+        }
+        check(obs.size()>=2);
         id(L"William");
+    }
+    // Start from an existing observer, then emphasize the chosen subject matter.
+    void addObserver(S name,int parent,vector<int> subjects){
+        check(!name.empty()&&!subjects.empty());
+        auto o=obs.at(parent);
+        o.name=name;o.subjects=subjects;
+        V color{};
+        constexpr V hue[]={{.75f,.93f,1.32f},{1.3f,.81f,.72f},{.7f,1.2f,1.16f},{1.29f,1.02f,.66f}};
+        float unit=1.f/float(subjects.size());
+        for(auto i:subjects)color=color+hue[nodes.at(i).group]*unit;
+        o.tint=o.tint*.3f+color*.7f;
+        o.turn=.45f*o.turn+.5f*sinf(float(subjects.front()+1));
+        for(int k=0;k<100;k++){
+            float sum=0;
+            for(int i:subjects)sum+=nodes[i].c[k]*unit;
+            o.gain[k]=.45f*o.gain[k]+.55f*sum;
+        }
+        obs.push_back(o);
     }
     // Four groups of 25 channels, five labeled axes per page.
     static V basis(int axis,int page){
@@ -149,10 +179,31 @@ struct State {
         for(int i:world.nodes[focus].links) if(visible(world,i)) out.push_back(i);
         return out;
     }
+    // Never invent an edge. Rank only visible outgoing links. Direct subject
+    // matches outrank two-hop associations, then use weighted feature affinity.
+    int theme(const World& world,int observer)const{
+        const auto& o=world.obs[observer];
+        float best=-1;
+        int pick=focus;
+        for(int i:neighbors(world)){
+            auto& n=world.nodes[i];
+            float score=0;
+            for(int k=0;k<100;k++)score+=o.gain[k]*weight[k/25]*n.c[k]*.009f;
+            for(int j=0;j<int(o.subjects.size());j++){
+                int subject=o.subjects[j];
+                if(!visible(world,subject))continue;
+                if(i==subject)score+=100.f+float(o.subjects.size()-j);
+                else if(find(n.links.begin(),n.links.end(),subject)!=n.links.end())
+                    score+=1.f/(1.f+.2f*j);
+            }
+            if(score>best){best=score;pick=i;}
+        }
+        return pick;
+    }
     V direction(const World& world,int i,int observer,float t)const{
         auto& links=world.nodes[focus].links;
         int j=int(find(links.begin(),links.end(),i)-links.begin());
-        float az=j*6.2831853f/float(links.size());
+        float az=j*6.2831853f/float(links.size())+world.obs[observer].turn*.84f;
         float el=.72f*sinf(j*2.4f);
         V base{sinf(az)*cosf(el),sinf(el),cosf(az)*cosf(el)};
         V delta=world.project(i,observer,page(),weight,t)-world.project(focus,observer,page(),weight,t);

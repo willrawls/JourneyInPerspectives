@@ -7,7 +7,9 @@ call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
 set "out=build"
 if /i "%~1"=="preview" set "out=build\preview"
 if not exist %out% mkdir %out%
-cl /nologo /std:c++20 /EHsc /utf-8 /W4 /O2 /MT /DUNICODE /D_UNICODE /Fo:%out%\ /Fe:%out%\JourneyInPerspectives.exe main.cpp /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib d3d11.lib d2d1.lib dwrite.lib windowsapp.lib dxgi.lib || exit /b 1
+cl /nologo /std:c++20 /EHsc /utf-8 /W4 /O2 /MT /DUNICODE /D_UNICODE /Fo:%out%\ /Fe:%out%\JourneyInPerspectives.exe main.cpp /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib d3d11.lib d2d1.lib dwrite.lib windowsapp.lib windowscodecs.lib d3dcompiler.lib ole32.lib dxgi.lib || exit /b 1
 copy /y universe.json %out%\ >nul || exit /b 1
+if not exist %out%\art mkdir %out%\art
+copy /y art\*.png %out%\art\ >nul || exit /b 1
 start "" /wait %out%\JourneyInPerspectives.exe --test
 exit /b %errorlevel%

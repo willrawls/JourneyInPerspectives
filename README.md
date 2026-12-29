@@ -8,6 +8,23 @@ The application starts full screen on the map. Press **M** to stand inside Willi
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
+## Illustrated rooms
+
+Each node has an original image. The renderer wraps it across the forward hemisphere, blends an observer-specific neighbor into the rear hemisphere and shades the poles. This is a spherical projection of illustrations with a 3D network over it. The ten observer profiles share the paintings and differ in color, framing, direction, dimensional weighting and subject links.
+
+Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside William, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
+
+## Add a perspective
+
+1. Choose a starting observer with **O**, then select a subject in the network.
+2. Press **Y** and type a new name. The selected point starts the list of subjects.
+3. Use **Up / Down** to browse and **Tab** to add or remove a subject. Choose at least one.
+4. **Enter** saves and switches to the new observer. **Esc** cancels.
+
+New profiles inherit the primary observer’s 100 weights and visual settings, adjusted by the selected subjects. They are stored locally in `%LOCALAPPDATA%\JourneyInPerspectives\observers.jsonl`. Names in that file refer to existing nodes and observers. Keep the base profile before its descendants. The editor adds profiles without modifying the shared graph.
+
+The featured destination must be a visible outgoing neighbor. A directly linked subject has priority, followed by a neighbor leading toward one of the observer’s subjects, then affinity across active dimensions. The current painting continues around the room if there are no eligible neighbors.
+
 ## Build and run
 
 Install Visual Studio with Desktop development with C++ and a recent Windows SDK including C++/WinRT. Use an x64 Windows desktop. From the checkout in PowerShell run
@@ -17,7 +34,7 @@ cmd.exe /d /c build.cmd
 .\build\JourneyInPerspectives.exe
 ```
 
-The script finds MSVC with vswhere, compiles a C++20 executable, copies universe.json beside it and runs the model tests. Keep those two files together. To rerun tests, use the following command. Exit code 0 means success.
+The script finds MSVC with vswhere, compiles a C++20 executable, copies universe.json and the art directory beside it and runs the model tests. Keep all three together. To rerun tests, use the following command. Exit code 0 means success.
 
 ```powershell
 (Start-Process .\build\JourneyInPerspectives.exe -ArgumentList '--test' -PassThru -Wait).ExitCode
@@ -25,13 +42,17 @@ The script finds MSVC with vswhere, compiles a C++20 executable, copies universe
 
 Visual Studio can also open the folder as a CMake project. Use MSVC and an out-of-source build under out. Rendering uses Direct3D 11, Direct2D and DirectWrite with a WARP fallback.
 
+Run the hidden Windows rendering check with `(Start-Process .\build\JourneyInPerspectives.exe -ArgumentList '--render-test' -WindowStyle Hidden -Wait -PassThru).ExitCode`. It reads back each of the 40 scenes, checks for distinct rendered output, and exercises observer changes, rotation, comparison and a partial approach. Exit code 0 means success.
+
+The ten PNG sheets in `art` each contain four scenes. The node’s zero-based `art` index selects the sheet by integer division by four, then the panel in reading order. Both build paths copy these files. No online service is needed to view them.
+
 ## Travel through a point
 
 Hover over a neighboring point or its label and scroll forward. The first wheel step locks onto that destination. Its own live network opens inside a curved lens as nearby points sweep outward. Pause halfway to look around, reverse the wheel to withdraw, or continue through (five standard wheel steps). Press Escape to cancel a partial approach.
 
 After arrival, scroll back at the default zoom to return or use Backspace. Scroll over empty space with no neighbor selected to adjust magnification. R recenters the camera. H gives the scene the full window. In Compare, each observer sees the same destination through its own projection.
 
-The light filaments, shells and glints are generated at render time. Camera angle, observer, point and simulated time affect the surrounding light. These artistic cues are separate from the navigable points, which have name labels. No generated image files are required.
+The light filaments, shells and glints are generated at render time. Camera angle, observer, point and simulated time affect the surrounding light. These artistic cues are separate from the navigable points, which have name labels.
 
 For a second build while the main window is open, run `cmd.exe /d /c build.cmd preview`. The second executable and its JSON file go in `build\preview`.
 

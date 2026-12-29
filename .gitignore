@@ -8,3 +8,4 @@
 *.exe
 *.png
 *.local.json
+!/art/scene-*.png

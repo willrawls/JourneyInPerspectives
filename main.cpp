@@ -2,14 +2,18 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
-#include "panorama.h"
+#include "perspectives.h"
+#include "art.h"
 #include <functional>
 #include <sstream>
 
 enum Action {NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
-             Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView};
+             Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
-struct App: Panorama {
+struct App: Perspectives {
+    Art art;
+    filesystem::path personal;
+    bool artOnly=false;
     HWND hwnd{};
     bool full=false,detail=true;
     WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
@@ -136,6 +140,8 @@ struct App: Panorama {
         case Rate:speed=speed==1?2.f:speed==2?-1.f:1.f;break;
         case Trails:trails=!trails;break;
         case Help:menu=old==3?0:3;break;
+        case Follow:enter(i);break;
+        case Create:beginObserver();break;
         case MapView:toggleMap();break;
         case Full:fullscreen();break;
         case Detail:detail=!detail;break;
@@ -162,8 +168,29 @@ struct App: Panorama {
         menu=menu==which?0:which;
         rowIndex=menu==1?s.view:menu==2?s.second:0;
     }
+    void beginObserver(){
+        menu=5;draft.clear();message.clear();cursor=selected;topics={cursor};
+    }
+    void character(wchar_t c){
+        if(menu==5){
+            if(c>=32&&draft.size()<20)draft.push_back(c);
+            dirty=true;
+        }else if(!menu&&(c=='y'||c=='Y')){beginObserver();dirty=true;}
+    }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(menu==5){
+            int count=int(world.nodes.size());
+            if(k==VK_ESCAPE)menu=0;
+            else if(k==VK_UP||k==VK_DOWN)cursor=(cursor+count+(k==VK_UP?-1:1))%count;
+            else if(k==VK_TAB&&!repeat)chooseSubject(cursor);
+            else if(k==VK_BACK&&!draft.empty())draft.pop_back();
+            else if(k==VK_RETURN&&!repeat&&createObserver(world,s.view,personal)){
+                s.view=int(world.obs.size())-1;
+                menu=0;
+            }
+            return;
+        }
         if(k=='G'||k==VK_F11){if(!repeat)fullscreen();return;}
         if(k==VK_F1||k=='V'||k==VK_OEM_2){
             if(!repeat)openMenu(3);
@@ -219,6 +246,9 @@ struct App: Panorama {
         case VK_ADD:case VK_OEM_PLUS:case VK_SUBTRACT:case VK_OEM_MINUS:
             if(!flight.active())s.zoom=clamp(s.zoom*((k==VK_ADD||k==VK_OEM_PLUS)?1.12f:1/1.12f),.22f,7.f);
             return;
+        case 'U':artOnly=!artOnly;return;
+        case '0':if(s.inside&&!flight.active()){s.yaw+=3.14159265f;s.pitch=0;}return;
+        case '9':if(s.inside&&!flight.active())enter(s.theme(world,s.view));return;
         case 'M':toggleMap();return;
         case 'N':detail=!detail;return;
         case 'X':s.bank=(s.bank+1)%5;return;
@@ -349,12 +379,11 @@ struct App: Panorama {
             enter(i);arrival=1;arrived=GetTickCount64();
         }
     }
-    void scene(R r,int view){
-        rt->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);
+    struct Portal {P target,destination;float radius;};
+    Portal geometry(R r,int view){
         float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
         P center{r.left+w*.5f,r.top+h*.47f};
         float depth=flight.depth;
-        float curl=ramp(depth);
         auto anchor=[&](V v){
             float f=u*.41f*s.zoom*3.5f/max(.45f,3.5f+v.z);
             return P{center.x+v.x*f,center.y-v.y*f};
@@ -362,16 +391,38 @@ struct App: Panorama {
         P target=center;
         if(flight.active())target=s.inside?anchorFor(world,s,r,view,flight.target):anchor(s.point(world,flight.target,view,s.time));
         P destination=lerp2(target,center,ramp(depth*1.6f));
-        if(depth<.96f)mapScene(r,view,center,target,destination,curl);
+        return {target,destination,12+u*.59f*depth*depth+.56f*max(w,h)*powf(depth,5)};
+    }
+    void backdrop(R r,int view){
+        if(s.inside)art.paint(world,s,view,r,centerOf(r),0,scale);
+        if(flight.active()&&flight.depth>0){
+            auto g=geometry(r,view);
+            State incoming=s;
+            incoming.arrive(flight.target);
+            art.paint(world,incoming,view,r,g.destination,g.radius,scale);
+        }
+    }
+    void scene(R r,int view){
+        rt->PushAxisAlignedClip(r,D2D1_ANTIALIAS_MODE_ALIASED);
+        float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
+        P center=centerOf(r);
+        float depth=flight.depth,curl=ramp(depth);
+        auto [target,destination,radius]=geometry(r,view);
+        if(depth<.96f){
+            if(depth>0)rt->PushLayer(LayerParameters(InfiniteRect(),nullptr,D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                Matrix3x2F::Identity(),1-ramp(depth*1.8f)),nullptr);
+            mapScene(r,view,center,target,destination,curl);
+            if(depth>0)rt->PopLayer();
+        }
         if(flight.active()&&depth>0){
             // Clip a second, live projection to the expanding glass boundary.
             // Both observers use the same destination ID, with distinct coordinates.
-            float radius=12+u*.59f*depth*depth+.56f*max(w,h)*powf(depth,5);
+
             C tint=colors[node(flight.target).group];
             ComPtr<ID2D1EllipseGeometry> clip;
             ok(factory->CreateEllipseGeometry(Ellipse(destination,radius,radius),&clip));
             rt->PushLayer(LayerParameters(InfiniteRect(),clip.Get()),nullptr);
-            box(r,0x040915);
+
             auto old=s;
             s.arrive(flight.target);
             float scaleIn=min(1.f,2*radius/u);
@@ -395,6 +446,7 @@ struct App: Panorama {
         rt->PopAxisAlignedClip();
     }
     void drawRoom(R r,int view,P destination,float curl){
+        if(artOnly)return;
         showPast=trails;
         auto points=renderSky(world,s,r,view,selected,curl,destination);
         if(flight.active())return;
@@ -408,6 +460,8 @@ struct App: Panorama {
             float left=(r.left+r.right-span)/2;
             auto& focus=node(s.focus);
             R area{left,top,left+span,top+(span<385?137.f:111.f)};
+            int related=s.theme(world,view);
+            if(related!=s.focus)area.bottom+=33;
             cardRect=area;used.push_back(area);
             box(area,0x050e1e,12,.88f);outline(area,edge,12);
             label(focus.name,{left+16,top+5,area.right-78,top+40},21,colors[focus.group],true);
@@ -438,7 +492,12 @@ struct App: Panorama {
                 hit(tag,NodeHit,i);used.push_back(tag);break;
             }
         }
-        if(detail)hit(cardRect,Detail);
+        if(detail){
+            hit(cardRect,Detail);
+            int related=s.theme(world,view);
+            if(related!=s.focus)button({cardRect.left+12,cardRect.bottom-36,cardRect.right-12,cardRect.bottom-7},
+                world.obs[view].name+L"   →   "+node(related).name,Follow,true,related);
+        }
         if(points.empty())label(L"No visible links. Raise another space.",r,15,gold,true,true);
     }
     void mapScene(R r,int view,P center,P target,P destination,float curl){
@@ -560,6 +619,7 @@ struct App: Panorama {
     }
     void popup(){
         if(!menu)return;
+        if(menu==5){editor(world,s.view);return;}
         float x=menu==1?325:menu==2?568:W-314;
         float y=54;
         if(menu==3){
@@ -580,8 +640,8 @@ struct App: Panorama {
                 L"Backspace   Back      Home   Restart      H   Hide panels",
                 L"G or F11   Full screen      M   Inside / map      N   Point text",
                 L"Z / X   Previous / next five dimensions in this space",
-                L"Inside, arrows at the edge point toward unseen neighbors.",
-                L"Scroll into a point. Right-drag to look around.",
+                L"Y   Create perspective      U   Artwork only     0   Turn around",
+                L"9   Follow the primary observer’s featured connection",
                 L"F1 or V   Help      Esc   Close menu or cancel travel"};
             for(auto t:lines){y+=28;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
@@ -589,19 +649,68 @@ struct App: Panorama {
         }
         int count=rowCount();
         float w=menu==4?294.f:165.f;
-        box({x-5,y-5,x+w+5,y+count*38.f+5},0x060e19,9);
-        for(int i=0;i<count;i++,y+=38){
+        int limit=min(count,int((H-y-50)/38));
+        int first=max(0,rowIndex-limit+1);
+        box({x-5,y-5,x+w+5,y+limit*38.f+5},0x060e19,9);
+        for(int i=first;i<first+limit;i++,y+=38){
             R r{x,y,x+w,y+35};
             if(menu==4)button(r,i?node(marks[i-1].focus).name+L"   /   "+world.obs[marks[i-1].view].name+
                 L"   ·   "+to_wstring(lround(marks[i-1].time*100))+L"%":L"+   Save current view",Restore,!i,i-1);
             else button(r,world.obs[i].name,Choose,i==(menu==1?s.view:s.second),i);
             if(i==rowIndex)outline(r,gold,6);
         }
+        if(menu!=4)button({x,y,x+w,y+35},L"+  Perspective   Y",Create);
+    }
+    // Sample the composited back buffer before presentation, including D2D overlays.
+    unsigned long long signature(){
+        ComPtr<ID3D11Texture2D> src,read;
+        ok(chain->GetBuffer(0,IID_PPV_ARGS(&src)));
+        D3D11_TEXTURE2D_DESC desc{};
+        src->GetDesc(&desc);
+        desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=desc.MiscFlags=0;
+        desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+        ok(device->CreateTexture2D(&desc,nullptr,&read));
+        art.ctx->CopyResource(read.Get(),src.Get());
+        D3D11_MAPPED_SUBRESOURCE map{};
+        ok(art.ctx->Map(read.Get(),0,D3D11_MAP_READ,0,&map));
+        unsigned long long sig=0;
+        unsigned lit=0;
+        for(UINT y=20;y<desc.Height-10;y+=7){
+            auto row=reinterpret_cast<unsigned*>(static_cast<BYTE*>(map.pData)+y*map.RowPitch);
+            for(UINT x=10;x<desc.Width-10;x+=7){
+                unsigned pixel=row[x]&0xffffff;
+                if(pixel>0x302020)lit++;
+                sig=sig*131+pixel;
+            }
+        }
+        art.ctx->Unmap(read.Get(),0);
+        check(lit>25);
+        return sig;
+    }
+    bool verifyPixels=false;
+    unsigned long long sample=0;
+    void renderTests(){
+        verifyPixels=true;artOnly=true;clean=true;
+        set<unsigned long long> images;
+        for(int i=0;i<int(world.nodes.size());i++){
+            s.arrive(i);selected=i;draw();
+            check(images.insert(sample).second);
+        }
+        s.arrive(world.id(L"World"));s.view=1;draw();auto first=sample;
+        s.view=2;draw();check(first!=sample);
+        s.yaw=3.14159265f;draw();check(first!=sample);
+        s.compare=true;artOnly=false;clean=false;draw();
+        flight={world.id(L"Signal"),.6f,.6f};draw();
     }
     void draw(){
         if(!rt||IsIconic(hwnd))return;
-        dirty=false;hits.clear();rt->BeginDraw();rt->Clear(ColorF(0x060d19));
+        dirty=false;hits.clear();
         float x=clean?W:W-274,y=clean?0.f:60.f,t=clean?H:H-98;
+        art.begin(*this);
+        if(s.compare){backdrop({0,y,x/2,t},s.view);backdrop({x/2,y,x,t},s.second);}
+        else backdrop({0,y,x,t},s.view);
+        art.end();
+        rt->BeginDraw();
         if(s.compare){
             scene({0,y,x/2,t},s.view);scene({x/2,y,x,t},s.second);
             line({x/2,y},{x/2,t},edge);
@@ -640,7 +749,7 @@ struct App: Panorama {
         if(menu){hits.clear();popup();}
         HRESULT result=rt->EndDraw();
         if(result==D2DERR_RECREATE_TARGET){resize(hwnd);dirty=true;return;}
-        ok(result);ok(chain->Present(1,0));
+        ok(result);if(verifyPixels)sample=signature();else ok(chain->Present(1,0));
     }
 };
 
@@ -662,6 +771,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     case WM_PAINT:{PAINTSTRUCT ps;BeginPaint(h,&ps);EndPaint(h,&ps);a.dirty=true;return 0;}
     case WM_ERASEBKGND:return 1;
     case WM_TIMER:a.tick();if(a.dirty)a.draw();return 0;
+    case WM_CHAR:a.character(wchar_t(wp));return 0;
     case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0);return 0;
     case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
     case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
@@ -684,7 +794,8 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
 }catch(...){PostQuitMessage(2);return 0;}
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
-    bool testing=S(args)==L"--test";
+    bool render=S(args)==L"--render-test";
+    bool testing=render||S(args)==L"--test";
     try{
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -692,8 +803,34 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         GetModuleFileName(nullptr,path,32768);
         app.world.load(filesystem::path(path).parent_path()/L"universe.json");
         app.reset();
-        if(testing){
+        if(testing&&!render){
             testWorld(app.world);
+            set<int> images;
+            for(auto& n:app.world.nodes){
+                check(n.art>=0&&images.insert(n.art).second);
+                check(filesystem::exists(filesystem::path(path).parent_path()/L"art"/(L"scene-"+to_wstring(n.art/4)+L".png")));
+            }
+            State test;
+            test.arrive(app.world.id(L"World"));
+            check(test.theme(app.world,1)==app.world.id(L"Pattern"));
+            check(test.theme(app.world,2)==app.world.id(L"Signal"));
+            for(int i=0;i<int(app.world.nodes.size());i++){
+                test.arrive(i);
+                for(int v=0;v<int(app.world.obs.size());v++){
+                    auto links=test.neighbors(app.world);
+                    check(find(links.begin(),links.end(),test.theme(app.world,v))!=links.end());
+                }
+            }
+            auto temp=filesystem::temp_directory_path()/(L"Journey-test-"+to_wstring(GetCurrentProcessId())+L".jsonl");
+            check(!filesystem::exists(temp));
+            World custom=app.world;
+            app.draft=L"Test observer";app.topics={app.world.id(L"Signal")};
+            check(app.createObserver(custom,0,temp));
+            check(!app.createObserver(custom,0,temp));
+            custom=app.world;app.loadObservers(custom,temp);filesystem::remove(temp);
+            test.arrive(custom.id(L"World"));
+            check(custom.obs.size()==11&&test.theme(custom,10)==custom.id(L"Signal"));
+            test.setWeight(custom,2,0);check(test.theme(custom,10)!=custom.id(L"Signal"));
             check(app.world.obs.size()==10);
             app.key('M');check(app.s.inside);app.key('Z');check(app.s.bank==4);
             app.key('X');check(app.s.bank==0);
@@ -749,6 +886,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
+            app.personal=dir/L"observers.jsonl";
+            app.loadObservers(app.world,app.personal);
             app.file=dir/L"views.txt";app.bookmarks(false);
         }
         WNDCLASS wc{};wc.style=CS_DBLCLKS;wc.hInstance=instance;wc.lpfnWndProc=windowProc;
@@ -756,10 +895,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         check(RegisterClass(&wc)!=0);
         RECT area;SystemParametersInfo(SPI_GETWORKAREA,0,&area,0);
         int w=min(1560L,area.right-area.left),h=min(980L,area.bottom-area.top);
+        if(render){w=980;h=720;}
         app.hwnd=CreateWindow(wc.lpszClassName,L"Journey in Perspectives   |   V for shortcuts",WS_OVERLAPPEDWINDOW,
             (area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,nullptr,nullptr,instance,nullptr);
         check(app.hwnd!=nullptr);
         app.init(app.hwnd);
+        app.art.load(app.device.Get(),filesystem::path(path).parent_path()/L"art",app.world);
+        if(render){app.renderTests();return 0;}
         ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
