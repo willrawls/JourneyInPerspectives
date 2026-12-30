@@ -51,23 +51,55 @@ Filename: "{app}\{#Exe}"; Description: "Open {#AppName}"; Tasks: not pin; Flags:
 [Code]
 var
   KeyPage: TInputQueryWizardPage;
+  HasKey, HasDesktopLink: Boolean;
 
 function SetEnvironmentVariable(Name, Value: String): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
+function ReuseKey: Boolean;
+var
+  Value: String;
+begin
+  { A launch from inside Journey may inherit an older environment. }
+  Value := Trim(GetEnv('JIP_CHATGPT_TOKEN'));
+  Result := Value <> '';
+  if Result then Exit;
+  if not RegQueryStringValue(HKCU, 'Environment', 'JIP_CHATGPT_TOKEN', Value) then
+    Value := '';
+  if Trim(Value) = '' then
+    if not RegQueryStringValue(HKLM, 'SYSTEM\CurrentControlSet\Control\Session Manager\Environment',
+      'JIP_CHATGPT_TOKEN', Value) then Value := '';
+  Result := Trim(Value) <> '';
+  { Make the saved value available to the app launched by Setup. Never
+    duplicate a machine key in the user's registry or fill the edit box. }
+  if Result then SetEnvironmentVariable('JIP_CHATGPT_TOKEN', Value);
+  Value := '';
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := ((PageID = wpSelectTasks) and HasDesktopLink) or
+            ((PageID = KeyPage.ID) and HasKey);
+end;
+
 procedure InitializeWizard;
 begin
+  HasDesktopLink := FileExists(ExpandConstant('{userdesktop}\{#AppName}.lnk')) or
+                    FileExists(ExpandConstant('{commondesktop}\{#AppName}.lnk'));
+  HasKey := ReuseKey;
   KeyPage := CreateInputQueryPage(wpSelectTasks, 'OpenAI API key (optional)',
     'Explore without a key or enable online analysis and writing.',
     'Leave blank to keep your current settings. A key you enter is saved as JIP_CHATGPT_TOKEN for your Windows account. Other programs running as you can read it. API usage may incur charges.');
   KeyPage.Add('API key:', True);
+  if ShouldSkipPage(KeyPage.ID) then Log('Skipping API key page');
+  if ShouldSkipPage(wpSelectTasks) then Log('Skipping shortcut page');
 end;
 
 procedure CurStepChanged(Step: TSetupStep);
 var
   Key: String;
 begin
-  if Step <> ssPostInstall then Exit;
+  if (Step <> ssPostInstall) or HasKey then Exit;
   Key := Trim(KeyPage.Values[0]);
   KeyPage.Values[0] := '';
   if Key = '' then Exit;

@@ -19,6 +19,19 @@ foreach($task in @('','desktop')){
   if((Get-ChildItem "$folder\art" -Filter '*.png').Count -ne 10){throw 'art missing'}
   Invoke-CheckedProcess "$folder\JourneyInPerspectives.exe" '--test'
   Invoke-CheckedProcess "$folder\JourneySupport.exe" '--self-test'
+  if($task -eq 'desktop'){
+    # Exercise a second install with a process-only dummy, never a real key.
+    $logPath=Join-Path $PWD 'build\upgrade-smoke.log'
+    $sentinel='upgrade-test-'+[guid]::NewGuid().ToString('N')
+    $setup=Start-Process '.\build\JourneyInPerspectivesSetup.exe' -Environment @{JIP_CHATGPT_TOKEN=$sentinel} -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=""$folder"" /LOG=""$logPath""" -WindowStyle Hidden -Wait -PassThru
+    if($setup.ExitCode){throw "Upgrade failed with exit $($setup.ExitCode)"}
+    $logText=Get-Content -LiteralPath $logPath -Raw
+    if(!$logText.Contains('Skipping API key page') -or !$logText.Contains('Skipping shortcut page')){throw 'Upgrade prompts not skipped'}
+    if($logText.Contains($sentinel)){throw 'Test key leaked into setup log'}
+    if(!(Test-Path $desktop) -or !(Test-Path $start)){throw 'Lost upgrade shortcuts'}
+    if([Environment]::GetEnvironmentVariable('JIP_CHATGPT_TOKEN','User') -eq $sentinel){throw 'Temporary key persisted'}
+    'Upgrade skips both prompts, preserves shortcuts and keeps the test key private'
+  }
   if(!$task){Invoke-CheckedProcess "$folder\JourneyInPerspectives.exe" '--render-test'}
  }finally{Invoke-CheckedProcess "$folder\unins000.exe" '/VERYSILENT /NORESTART /SUPPRESSMSGBOXES'}
  if((Test-Path $start) -or (Test-Path $desktop)){throw 'shortcut cleanup failed'}
