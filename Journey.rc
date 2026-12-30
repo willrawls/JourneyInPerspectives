@@ -13,3 +13,16 @@ BEGIN
     DEFPUSHBUTTON "Replay",IDOK,218,195,75,21
     PUSHBUTTON "Close",IDCANCEL,299,195,71,21
 END
+
+103 DIALOGEX 0, 0, 440, 284
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
+CAPTION "Take this space into a new chat"
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "Review names, collection titles and interpretations before sharing. Nothing is sent automatically.",-1,10,9,420,21
+    EDITTEXT 1101,10,32,420,195,ES_MULTILINE | ES_AUTOVSCROLL | WS_VSCROLL | ES_READONLY | WS_TABSTOP
+    AUTOCHECKBOX "Include all active terms, their weights and node coordinates",1102,10,232,280,14
+    LTEXT "",1103,10,256,210,18
+    DEFPUSHBUTTON "&Copy prompt",IDOK,236,250,103,23
+    PUSHBUTTON "Close",IDCANCEL,345,250,85,23
+END

@@ -20,7 +20,7 @@ inline constexpr Topic guide[]={
      L"Outside cruise, use 1 to 4 to choose a space. Brackets change its influence. Lower the physical weight and watch which relationships remain."},
     {L"Source library",
      L"A collection groups related files. A pass proposes dimensions, perspectives and connections. Review the evidence before adding those interpretations to your network.",
-     L"Ctrl+L or F6 opens the library. Choose a collection, files, model and key mode. Analyze, review, then choose Apply and explore. F7 returns to the latest applied reading. Ctrl+T or F3 imports local text.",
+     L"Ctrl+C or F6 opens Collections. Pick a collection and choose Explore latest to revisit it. Use New collection and Add files to start another. Analyze, review, then Apply and explore. F7 returns to the selected collection.",
      L"Run a second pass after reviewing the first. Compare the saved readings in the library. Applying a pass changes the live graph. API analysis sends selected material to OpenAI."},
     {L"Words and evidence",
      L"Mint points are terms from the text. Frequency, nearby words, observer and active dimension affect which terms appear. A prominent word is a lead to investigate.",

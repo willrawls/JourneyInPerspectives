@@ -6,6 +6,13 @@
 struct Perspectives:Panorama {
     S draft,message;
     analysis::Entry latest{-1,-1,-1};
+    map<S,analysis::Entry> collections;
+    S activeCollection;
+    void activateCollection(const S& name,analysis::Entry entry){
+        collections[name]=entry;
+        activeCollection=name;
+        latest=entry;
+    }
     vector<int> topics;
     int cursor=0;
     bool uniqueName(const World& w,const S& name)const{
@@ -21,7 +28,8 @@ struct Perspectives:Panorama {
                 auto j=JsonObject::Parse(winrt::to_hstring(row));
                 if(j.HasKey(L"analysis")){
                     World next=w;
-                    latest=analysis::apply(next,j);
+                    auto entry=analysis::apply(next,j);
+                    if(!publication)activateCollection(j.GetNamedString(L"collection").c_str(),entry);
                     w=move(next);continue;
                 }
                 if(j.HasKey(L"terms")){

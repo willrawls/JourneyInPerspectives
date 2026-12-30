@@ -71,6 +71,7 @@ class Library:
         self.library = self.home / "PerspectiveSources"
         self.library.mkdir(exist_ok=True)
         self.catalog = read(session)
+        self.active=self.catalog.pop("activeCollection","")
         self.settings = self.home / "analysis-settings.json"
         config=read(self.settings) if self.settings.exists() else {}
         self.mode=tk.StringVar(value=config.get("mode","Environment"))
@@ -98,12 +99,14 @@ class Library:
             b=ttk.Button(frame,text=text,command=fn)
             b.pack(side="left",padx=4)
             return b
-        tk.Label(row(), text="Perspective sources",font=("Segoe UI",19,"bold"),
+        tk.Label(row(), text="Collections",font=("Segoe UI",19,"bold"),
                  fg="#81e5f2",bg="#0b1422").pack(side="left")
         f=row()
-        self.choice=ttk.Combobox(f,state="readonly",width=33)
-        self.choice.pack(side="left")
+        self.choice=ttk.Combobox(f,state="readonly",width=19)
+        self.choice.pack(side="left",expand=True,fill="x")
         self.choice.bind("<<ComboboxSelected>>",self.show)
+        self.explore=button(f,"Explore latest",self.open_saved)
+        f=row()
         self.new=button(f,"New collection",lambda:self.add(True))
         self.addfile=button(f,"Add files",lambda:self.add(False))
         button(f,"Open folder",lambda:os.startfile(self.library/self.choice.get()))
@@ -139,7 +142,8 @@ class Library:
                                relief="flat",padx=16,pady=12)
         self.text.pack(fill="both",expand=True,padx=20,pady=12)
         self.refresh()
-        root.after(100,self.poll)
+        self.poll_id=root.after(100,self.poll)
+        root.bind("<Destroy>",lambda e:root.after_cancel(self.poll_id) if e.widget==root else None)
 
     def configure_model(self,notify=False):
         try:
@@ -157,8 +161,13 @@ class Library:
     def refresh(self, name=None):
         choices=sorted(p.name for p in self.library.iterdir() if (p/"Originals").is_dir())
         self.choice["values"]=choices
-        self.choice.set(name or (choices[0] if choices else ""))
+        self.choice.set(name or (self.active if self.active in choices else choices[0] if choices else ""))
         self.show()
+
+    def open_saved(self):
+        if self.history:
+            save(self.session.with_suffix(".result"),dict(exploreCollection=self.folder.name))
+            self.root.destroy()
 
     def add(self, new):
         name=self.choice.get()
@@ -166,7 +175,17 @@ class Library:
             name=simpledialog.askstring("New collection","Name this source folder",parent=self.root)
             if not name:
                 return
-        files=filedialog.askopenfilenames(filetypes=[("Books and text","*.txt *.md *.docx *.pdf")])
+            name=name.strip()
+            if name.casefold() in {"imports","exports","pdfs"} or any(
+                    item.name.casefold()==name.casefold() for item in self.library.iterdir()):
+                messagebox.showerror("Collections","That name is already in use. Choose another name.",parent=self.root)
+                return
+            try:
+                self.refresh(collect(self.library,name,[]).name)
+            except (ValueError,OSError) as exc:
+                messagebox.showerror("Collections",str(exc),parent=self.root)
+            return
+        files=filedialog.askopenfilenames(parent=self.root,filetypes=[("Books and text","*.txt *.md *.docx *.pdf")])
         if files:
             try:
                 folder=collect(self.library,name,files)
@@ -198,13 +217,14 @@ class Library:
         self.apply.configure(state="disabled")
         self.prior={}
         self.history=[]
+        self.explore.configure(state="disabled")
         self.passes.set("")
         self.passes["values"]=[]
         self.folder=self.library/self.choice.get()
         self.run.configure(state="normal" if self.choice.get() else "disabled")
         self.status.set("Add a book or group related files under one name.")
         if not self.choice.get():
-            self.display("Choose New collection to copy local files into PerspectiveSources.\n\n"
+            self.display("Choose New collection, then Add files to include a book or document.\n\n"
                          "Analyze reads every file in the collection. Review the proposed links, "
                          "then apply them to the network. Run again to reconsider earlier interpretations.")
             return
@@ -228,8 +248,12 @@ class Library:
         self.passes["values"]=[f"Pass {i+1}" for i in range(count)]
         if count:
             self.passes.current(count-1)
+            self.explore.configure(state="normal")
         names=sorted((self.folder/"Originals").iterdir())
         self.status.set(f"{len(names)} files    /    {count} applied passes    /    Evidence labels use file.passage")
+        if not names:
+            self.run.configure(state="disabled")
+            self.status.set("Empty collection. Choose Add files to include books or documents.")
         self.files="\n".join(f"{i}.  {p.name}" for i,p in enumerate(names,1))
         self.display(self.files+"\n\n"+("Last applied reading\n"+prior_files+"\n\n"+describe(self.prior)
                      if self.prior else "Ready for a first reading."))
@@ -261,7 +285,7 @@ class Library:
                 f"prior analysis to OpenAI? Up to {calls} API calls plus one possible correction. "
                 "API charges apply. Only continue with material you may share."):
             return
-        for w in [self.run,self.apply,self.new,self.addfile,self.choice,self.passes]:
+        for w in [self.run,self.apply,self.new,self.explore,self.addfile,self.choice,self.passes]:
             w.configure(state="disabled")
         self.draft=None
         self.passes["values"]=[f"Pass {i+1}" for i in range(len(self.history))]
@@ -286,6 +310,7 @@ class Library:
             else:
                 for w in [self.run,self.new,self.addfile]:
                     w.configure(state="normal")
+                self.explore.configure(state="normal" if self.history else "disabled")
                 self.choice.configure(state="readonly")
                 self.passes.configure(state="readonly")
                 if isinstance(result,Exception):
@@ -301,7 +326,7 @@ class Library:
                     self.apply.configure(state="normal")
         except Empty:
             pass
-        self.root.after(100,self.poll)
+        self.poll_id=self.root.after(100,self.poll)
 
     def commit(self):
         record=dict(collection=self.folder.name,analysis=self.draft,terms=getattr(self,"terms",[]),files=self.files,**self.used)
@@ -315,9 +340,12 @@ class Library:
 if __name__=="__main__":
     if getattr(sys, "frozen", False):
         # Native launches supply a script path. Dispatch only bundled code.
+        tool = Path(sys.argv.pop(1)).name
+        import updates
+        if tool == "--updates":
+            sys.exit(updates.startup(int(sys.argv[1]),int(sys.argv[2])))
         import story
         import sharing
-        tool = Path(sys.argv.pop(1)).name
         if tool == "--self-test":
             import pypdf
             from reportlab.pdfgen.canvas import Canvas

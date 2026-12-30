@@ -27,6 +27,7 @@ Name: desktop; Description: "Create a &desktop shortcut"; Flags: unchecked
 Name: pin; Description: "Open Journey and ask Windows to &pin it to the taskbar"; Flags: unchecked
 
 [Files]
+Source: "build\version.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\preview\{#Exe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "build\dist\JourneySupport\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "Journey.ico"; DestDir: "{app}"; Flags: ignoreversion

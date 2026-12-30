@@ -8,7 +8,15 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Leave the masked API key field blank to keep your existing settings. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.0.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.1.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+
+## Collections, prompts and updates
+
+**Collections** (Ctrl+C, Ctrl+L or F6) opens the source library. Pick a collection and click **Explore latest** to return to its latest applied reading without running another pass. F7 returns there and Home faces that reading. The choice persists across launches. All collections stay connected. To start another, choose **New collection**, name it, then use **Add files**. Review an analysis and choose **Apply and explore** to add it to the network.
+
+**Prompt** (Ctrl+Shift+P) creates a local snapshot for conversation outside Journey. It includes the focus, group weights, ordered axes, gains for every observer, live values, pivots, links, interpretations and representative terms. Check the box for all active terms, nearby word weights and node coordinates. Review the text before copying it into a new chat. Source titles, derived names and interpretations may be identifying. A large network may exceed the receiving chat’s limit.
+
+The installed Windows app checks the public GitHub release on normal startup. If a newer stable version is available it asks before downloading from the public link. It checks the size and SHA-256 against GitHub before closing Journey and opening interactive Setup. Finish recording, replaying and editing first. Offline checks fail quietly. No API key is required.
 
 ## Help and The Intelligence
 
@@ -67,11 +75,11 @@ On first launch, type your name and press Enter, or keep **You**. Change it late
 
 Open **F6** or launch with `--library`. For source builds, the optional source window requires Python 3.13+ with Tk and pythonw.exe on PATH. Install PDF support with `python -m pip install pypdf`. Run `python -m unittest -v test_interpret` to exercise file handling, validation and the library offline.
 
-1. Choose **New collection**, give the folder a name, and select one or more UTF-8 text or Markdown files, DOCX manuscripts or text-based PDFs. Use **Add files** for another volume. Scans need OCR first. The DOCX reader uses the main document body.
+1. Choose **New collection**, give the folder a name, then choose **Add files** to select one or more UTF-8 text or Markdown files, DOCX manuscripts or text-based PDFs. Use **Add files** for another volume. Scans need OCR first. The DOCX reader uses the main document body.
 2. Choose **Environment** to use JIP_CHATGPT_TOKEN, **Ask each time** for a masked single-pass API key, or **Set system key** to open an elevated Windows prompt. Select **System key** to read the machine value directly. Saving replaces the machine value and exposes it to all users on the computer. The app never falls back to OPENAI_API_KEY.
 3. **Analyze / refine** shows the text size and estimated request count. Accepting sends text to the OpenAI Responses API using the selected model, along with network names, connections, observer subjects and the last applied interpretation of this collection. Requests set store=false. API charges apply. Only share material you are authorized to send.
 4. The analyzer extracts evidence from overlapping passages of up to 32,350 characters and compares it with the graph. Each proposed axis has a meaning, an existing dimension, and reasoned links. Each viewpoint has a parent observer and subjects. File.passage labels identify excerpts. The app checks quotations against normalized source text and validates references. Review the reasoning yourself. Exact quotations can still be misinterpreted.
-5. **Apply and explore** opens the first proposed point and perspective in cruise mode. **O** and **P** select viewpoints. Read the full analysis again with F6. Repeating a pass reuses verified excerpts for unchanged passages and asks the model to reassess the previous interpretation. Select **Reread files** for a new extraction. The pass selector compares earlier readings without reapplying them. **F7** or the launch argument `--latest` opens the most recent applied reading. **F8** shows the current perspective, its interpretation and a verified excerpt. Use the arrows to browse perspectives and dimensions, Enter to explore one, or Esc to dismiss the card. Accepted entries persist across runs. Close without applying to discard a draft.
+5. **Apply and explore** opens the first proposed point and perspective in cruise mode. **O** and **P** select viewpoints. Read the full analysis again with F6. Repeating a pass reuses verified excerpts for unchanged passages and asks the model to reassess the previous interpretation. Select **Reread files** for a new extraction. The pass selector compares earlier readings without reapplying them. **F7** or the launch argument `--latest` opens the selected collection’s most recent applied reading. **F8** shows the current perspective, its interpretation and a verified excerpt. Use the arrows to browse perspectives and dimensions, Enter to explore one, or Esc to dismiss the card. Accepted entries persist across runs. Close without applying to discard a draft.
 
 Files are copied under `%LOCALAPPDATA%\JourneyInPerspectives\PerspectiveSources\<collection>\Originals`. Each submitted pass has its own JSON file there in the collection folder. The application replays accepted revisions in observers.jsonl alongside manual imports. F3 remains an offline text importer and also copies files to a collection named after the file stem. These local files contain source content and are not encrypted by the app.
 
@@ -115,7 +123,7 @@ Dimension links come from explicit analysis relationships. Perspective pairs sho
 
 ## Inside a point
 
-With an applied reading, launch and **Home** put you inside your own point facing the latest reading, using your perspective. The opening view keeps source terms and dimensions and hides the original demonstration neighbors. **Ctrl+G** toggles the original links. **F7** enters the reading with its own observer. Without an applied reading, the app opens on the original map. **M** switches between map and room. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
+With an applied reading, launch and **Home** put you inside your own point facing the selected reading, using your perspective. The opening view keeps source terms and dimensions and hides the original demonstration neighbors. **Ctrl+G** toggles the original links. **F7** enters the reading with its own observer. Without an applied reading, the app opens on the original map. **M** switches between map and room. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
@@ -198,7 +206,7 @@ Plain keys move and change the view. Shift with navigation keys controls the cam
 | Camera in every mode | Shift+arrows to look, Shift+Page Up/Down to zoom, Shift+Home to turn around, End to follow |
 | Spaces while cruising | Ctrl+1 through Ctrl+4 to choose a space, Ctrl+[ or Ctrl+] to adjust its influence |
 | Dimensions | Ctrl+K cruise, Ctrl+A axis list, Shift+Enter to enter the active source dimension |
-| Sources | Ctrl+L library, Ctrl+T text import, F7 latest, Ctrl+F evidence, Ctrl+B compare books |
+| Sources | Ctrl+C or Ctrl+L collections, Ctrl+Shift+P chat prompt, Ctrl+T text import, F7 selected, Ctrl+F evidence, Ctrl+B compare books |
 | Observers | O primary, P secondary, C compare, Ctrl+P new perspective, Ctrl+N display name |
 | Recording | Ctrl+R start or stop, Ctrl+J journeys |
 | Reports | Ctrl+S Story, Ctrl+I Interpret |

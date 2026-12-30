@@ -10,6 +10,7 @@
 #include <sstream>
 #include "journeys.h"
 #include "guide.h"
+#include "prompt.h"
 #include "tours.h"
 #include <winrt/Windows.UI.Shell.h>
 
@@ -33,7 +34,7 @@ static winrt::fire_and_forget requestPin(HWND window){
     if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
 }
 
-enum Action {ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -328,6 +329,8 @@ struct App: Connections {
         case Trails:trails=!trails;break;
         case Help:helpIndex=0;menu=old==3?0:3;break;
         case HelpTopic:helpIndex=i;menu=3;break;
+        case Prompt:previewPrompt();break;
+        case Collections:library();break;
         case ExportPack:sharing(true);break;
         case ImportPack:sharing(false);break;
         case InterpretView:interpretView();break;
@@ -575,6 +578,16 @@ struct App: Connections {
         if(journeys.replaying()){journeys.paused=true;dirty=true;}
         launchPdf(currentReading());
     }
+    void previewPrompt(){
+        if(browsing)return;
+        if(journeys.replaying())journeys.paused=true;
+        browsing=true;
+        try{
+            PromptPreview preview{spacePrompt(world,s,activeCollection,false),spacePrompt(world,s,activeCollection,true)};
+            check(DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(103),hwnd,PromptPreview::dialog,LPARAM(&preview))!=-1);
+        }catch(...){MessageBox(hwnd,L"Could not build the prompt.",L"Journey",MB_ICONWARNING);}
+        browsing=false;dirty=true;
+    }
     void story(){
         if(latest.point<0){
             MessageBox(hwnd,L"Apply a reading in the F6 library first.",L"Story",MB_ICONINFORMATION);return;
@@ -646,7 +659,9 @@ struct App: Connections {
         auto dir=filesystem::path(exe).parent_path();
         session=personal.parent_path()/(L"network-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
         ofstream out(session);
-        out<<winrt::to_string(analysis::catalog(world).Stringify());out.close();
+        auto catalog=analysis::catalog(world);
+        catalog.SetNamedValue(L"activeCollection",winrt::Windows::Data::Json::JsonValue::CreateStringValue(activeCollection));
+        out<<winrt::to_string(catalog.Stringify());out.close();
         SHELLEXECUTEINFO info{sizeof(info)};
         S params=L"\""+(dir/L"library.pyw").wstring()+L"\" \""+session.wstring()+L"\"";
         info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
@@ -668,6 +683,12 @@ struct App: Connections {
         chooseAxis(axis);
         cruising=dirty=true;detail=world.terms.empty();artOnly=clean=false;
     }
+    void selectCollection(const S& name,analysis::Entry entry){
+        activateCollection(name,entry);
+        ofstream out(personal.parent_path()/L"selected-collection.txt",ios::binary);
+        out<<winrt::to_string(name);
+        openReading(entry);
+    }
     void checkLibrary(){
         if(browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
         DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
@@ -680,11 +701,21 @@ struct App: Connections {
             ifstream in(session,ios::binary);
             string data((istreambuf_iterator<char>(in)),{});in.close();
             auto record=winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(data));
+            if(record.HasKey(L"exploreCollection")){
+                S name=record.GetNamedString(L"exploreCollection").c_str();
+                filesystem::remove(session,ec);
+                if(!collections.contains(name)){
+                    MessageBox(hwnd,L"Reopen Journey to load this collection's saved reading.",L"Collections",MB_ICONINFORMATION);
+                    return;
+                }
+                selectCollection(name,collections.at(name));
+                return;
+            }
             World next=world;
             auto entry=analysis::apply(next,record);
             ofstream out(personal,ios::app);
             out<<winrt::to_string(record.Stringify())<<'\n';out.close();check(bool(out));
-            world=move(next);latest=entry;openReading(latest);
+            world=move(next);selectCollection(record.GetNamedString(L"collection").c_str(),entry);
             filesystem::remove(session,ec);
         }catch(...){
             ofstream(personal.parent_path()/L"analysis.log",ios::app)<<time(nullptr)<<" ERROR native analysis import failed\n";
@@ -712,6 +743,7 @@ struct App: Connections {
     }
     void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
+        if(!menu&&ctrl&&shift&&k=='P'){if(!repeat)previewPrompt();return;}
         if(!menu&&ctrl&&k=='I'){if(!repeat)interpretView();return;}
         if(journeys.replaying()){
             if(!repeat)replayControl(k==VK_ESCAPE?EndReplay:k==VK_RETURN?StayHere:k==VK_SPACE?PauseReplay:Close);
@@ -737,7 +769,7 @@ struct App: Connections {
             case 'S':story();return;
             case 'P':beginObserver();return;
             case 'J':k=VK_F10;break;
-            case 'L':k=VK_F6;break;
+            case 'C':case 'L':k=VK_F6;break;
             case 'T':k=VK_F3;break;
             case 'K':k=VK_F4;break;
             case 'A':k=VK_F9;break;
@@ -1505,8 +1537,8 @@ struct App: Connections {
                 L"DIMENSIONS AND SOURCES",
                 L"Ctrl+K   Cruise     Ctrl+A   Axes     Z / X   Banks     Shift   Reverse pivot",
                 L"Ctrl+1–4   Space     Ctrl+[ / ]   Influence     Shift+Enter   Visit cruise axis",
-                L"Ctrl+L   Library     Ctrl+T   Text     F7   Latest     Ctrl+F   Evidence",
-                L"Ctrl+B   Across books     F3   Text    F4   Cruise    F6   Library    F8   Read    F9   Axes",
+                L"Ctrl+C   Collections     Ctrl+T   Text     F7   Selected     Ctrl+F   Evidence",
+                L"Ctrl+B   Across books     Ctrl+Shift+P   Chat prompt     F6   Library",
                 L"JOURNEYS AND FILES",
                 L"Ctrl+R   Record / stop     Ctrl+J or F10   Journeys     Esc   Cancel / close",
                 L"Ctrl+S   Story     Ctrl+I   Interpret     Ctrl+E   Export     Ctrl+O   Import"};
@@ -1570,6 +1602,20 @@ struct App: Connections {
         for(int i=0;i<int(size(guide));i++){check(menu==3&&helpIndex==i);draw();key(VK_DOWN);}
         key(VK_ESCAPE);draw();
         int root=s.focus;
+        for(Action cmd:{Prompt,Collections})check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==cmd;}));
+        auto snapshot=s;snapshot.compare=true;snapshot.weight[0]=0;snapshot.pivots[2]=.125f;
+        S prompt=spacePrompt(world,snapshot,activeCollection,true);
+        PromptPreview preview{spacePrompt(world,snapshot,activeCollection,false),prompt};
+        HWND box=CreateDialogParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(103),hwnd,PromptPreview::dialog,LPARAM(&preview));
+        check(box!=nullptr);
+        check(GetWindowTextLength(GetDlgItem(box,1101))>=int(preview.brief.size()));
+        SendDlgItemMessage(box,1102,BM_CLICK,0,0);
+        check(GetWindowTextLength(GetDlgItem(box,1101))>=int(prompt.size()));
+        DestroyWindow(box);
+        check(prompt.find(L"Physical=0")!=S::npos&&prompt.find(L"3 toward 4 = 0.125")!=S::npos);
+        for(auto& d:world.dimensions)check(prompt.find(d)!=S::npos);
+        for(auto& o:world.obs)check(prompt.find(o.name)!=S::npos);
+        for(auto& [id,t]:world.terms)if(t.active)check(prompt.find(world.nodes[id].name)!=S::npos);
         check(!currentReading().HasKey(L"from"));
         for(Action command:{ExportPack,ImportPack})
             check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==command&&h.rect.left>W/2&&h.rect.top<60;}));
@@ -1724,6 +1770,8 @@ struct App: Connections {
                 if(W<1034)tool(128,world.observerTitle(s.second)+L"    ▾",ObserverB);
                 else button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
             }
+            tool(109,L"Collections",Collections);
+            tool(77,L"Prompt",Prompt);
             tool(65,L"Story",Story);
             tool(99,L"Bookmarks",Save,menu==4);
             tool(53,L"Hide",Hide);
@@ -1769,6 +1817,10 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     App& a=app;
     P p{short(LOWORD(lp))/a.scale,short(HIWORD(lp))/a.scale};
     switch(msg){
+    case WM_APP+17:
+        if(a.libraryProcess||a.journeys.recording()||a.journeys.replaying()||a.browsing||a.menu||!IsWindowEnabled(h))return 0;
+        PostMessage(h,WM_CLOSE,0,0);
+        return 1;
     case WM_ACTIVATE:
         if(a.full)SetWindowPos(h,LOWORD(wp)==WA_INACTIVE?HWND_NOTOPMOST:HWND_TOPMOST,
             0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
@@ -2015,6 +2067,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.personal=dir/L"observers.jsonl";
             if(!render||verifyBook){
                 app.loadObservers(app.world,app.personal,edition);
+                if(!testing){
+                    ifstream selection(dir/L"selected-collection.txt",ios::binary);
+                    string name;
+                    if(getline(selection,name)&&name.size()<512){
+                        for(auto& [owner,entry]:app.collections)
+                            if(winrt::to_string(owner)==name){app.activeCollection=owner;app.latest=entry;break;}
+                    }
+                }
                 app.file=dir/L"views.txt";app.bookmarks(false);
             }
         }
@@ -2064,6 +2124,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(verifyBook){
             app.blendChanges=false;
             check(app.latest.point>=0);
+            check(!app.collections.empty());
+            for(auto& [owner,entry]:app.collections){
+                app.openReading(entry);
+                check(app.s.focus==entry.point&&app.s.view==entry.view&&app.s.attention==entry.dimension);
+            }
+            app.home();
             app.verifyPixels=true;
             app.testJourneys(app.latest.point);
             app.openConnections();
@@ -2138,6 +2204,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(S(args)==L"--connections"){app.openReading(app.latest);app.openConnections();}
         if(askName)app.beginName();
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
+        if(launch.empty()||launch==L"--pin"){
+            auto folder=filesystem::path(path).parent_path();
+            auto helper=folder/L"JourneySupport.exe";
+            error_code ec;
+            if(filesystem::is_regular_file(helper,ec)){
+                S params=L"--updates "+to_wstring(UINT_PTR(app.hwnd))+L" "+to_wstring(GetCurrentProcessId());
+                ShellExecute(app.hwnd,L"open",helper.c_str(),params.c_str(),folder.c_str(),SW_SHOWNORMAL);
+            }
+        }
         if(launch==L"--pin")requestPin(app.hwnd);
         if(!askName&&S(args)==L"--journeys")app.browse();
         MSG msg{};

@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.0.1')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.1.0')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Invoke-BuildTool($tool, [string[]]$options) {
@@ -16,7 +16,7 @@ if ((Get-AuthenticodeSignature $compiler).Status -ne 'Valid') { throw 'Compiler 
 $python = 'build\packenv\Scripts\python.exe'
 if (!(Test-Path $python)) { Invoke-BuildTool python @('-m','venv','build\packenv') }
 Invoke-BuildTool $python @('-m','pip','install','pyinstaller==6.22.3','reportlab==5.2.0','pypdf==7.4.2','pillow==13.0.0','charset-normalizer==3.5.3')
-Invoke-BuildTool $python @('-m','unittest','test_interpret','test_sharing','test_story')
+Invoke-BuildTool $python @('-m','unittest','test_interpret','test_sharing','test_story','test_updates')
 Invoke-BuildTool $python @('-m','PyInstaller','--noconfirm','--log-level','WARN','--windowed','--noupx',
     '--name','JourneySupport','--icon',"$PWD\Journey.ico",'--add-data',"$PWD\Journey.ico;.",
     '--distpath','build\dist','--workpath','build\freeze','--specpath','build','library.pyw')
@@ -28,5 +28,6 @@ Copy-Item "$base\tcl\tk8.6\license.terms" "$notices\Tk.txt"
 foreach ($name in 'charset_normalizer','pypdf','pillow','reportlab') {
     Copy-Item "build\packenv\Lib\site-packages\$name-*.dist-info\licenses\LICENSE" "$notices\$name.txt"
 }
+Set-Content build\version.txt $Version -Encoding ascii
 Invoke-BuildTool $compiler @('/Q',"/DVersion=$Version",'installer.iss')
 Get-FileHash build\JourneyInPerspectivesSetup.exe | Format-List

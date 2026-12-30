@@ -97,6 +97,32 @@ class Tests(unittest.TestCase):
             self.assertIn(t["quote"],text[t["passage"]])
             self.assertTrue(all(0<=w<=1 for w in t["weights"].values()))
 
+    def test_switch_collection_without_another_pass(self):
+        from unittest.mock import patch
+        import json
+        ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            session=home/"session.json"
+            ai.save(session,dict(CATALOG,activeCollection="Second"))
+            for name in ["First","Second"]:
+                ai.collect(home/"PerspectiveSources",name,[])
+            journal=home/"observers.jsonl"
+            rows="".join(json.dumps(dict(collection=name,analysis=GRAPH))+"\n" for name in ["First","Second"])
+            journal.write_text(rows,encoding="utf-8")
+            root=ui["tk"].Tk()
+            root.withdraw()
+            library=ui["Library"](root,session)
+            self.assertEqual(library.choice.get(),"Second")
+            with patch.object(ui["simpledialog"],"askstring",return_value="New"):
+                library.add(True)
+            self.assertTrue((library.library/"New"/"Originals").is_dir())
+            self.assertTrue(library.explore.instate(["disabled"]))
+            library.refresh("First")
+            library.explore.invoke()
+            self.assertEqual(ai.read(session.with_suffix(".result")),{"exploreCollection":"First"})
+            self.assertEqual(journal.read_text(encoding="utf-8"),rows)
+
     def test_library(self):
         ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
         with tempfile.TemporaryDirectory() as tmp:
