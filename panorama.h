@@ -31,14 +31,14 @@ struct Panorama:Immersion {
         float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
         C tone=colors[world.nodes[s.focus].group];
         float phase=s.focus*1.92f+view*.47f;
-        float clockAngle=s.time*6.283185f;
+        float clockAngle=s.time*6.283185f+ambientTime*.086f;
         auto project=[&](V v,bool& offscreen,bool marker=false){
             P p=screen(r,mid,s.camera(v),s.zoom,offscreen,marker);
             return lerp2(p,destination,.35f*travel);
         };
         // All the luminous layers live in the room's frame, including the stars.
         for(auto star:stars){
-            float theta=6.283185f*star.x+phase;
+            float theta=6.283185f*star.x+phase+ambientTime*(.006f+.012f*star.z);
             float y=star.y*2-1,q=sqrtf(max(0.f,1-y*y));
             V dir{q*cosf(theta),y,q*sinf(theta)};
             bool offscreen;
@@ -51,7 +51,7 @@ struct Panorama:Immersion {
         // Long, folded light ribbons on nested shells. Split arcs at the lens boundary.
         for(int a=0;a<8;a++){
             C tint=a%3==0?tone:a%3==1?0x83eaff:0xffbf82;
-            float rot=phase+a*2.4f;
+            float rot=phase+a*2.4f+.095f*sinf(ambientTime*.14f+a);
             for(int b=0;b<=13;b++){
                 P prev{};bool clipped=true;
                 for(int j=0;j<=120;j++){

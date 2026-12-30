@@ -38,13 +38,14 @@ inline C blend(C a,C b,float f){
 }
 
 struct Immersion:Graphics {
+    float ambientTime=0;
     // Perspective projection of a twisting tube. The same cross sections form
     // both the longitudinal filaments and the transverse contour lines.
     void vault(R r,P center,const State& state,int observer,C tone,float travel){
         float w=r.right-r.left,h=r.bottom-r.top,u=min(w,h);
         float seed=state.focus*2.39996f+observer*.71f;
-        float a=state.yaw*.7f+seed+state.time*6.283185f;
-        float b=state.pitch*.8f+seed*.71f;
+        float a=state.yaw*.7f+seed+state.time*6.283185f+ambientTime*.043f;
+        float b=state.pitch*.8f+seed*.71f+ambientTime*.025f;
         P core{center.x+w*.075f*sinf(a)-u*state.eye.x*.08f,
                center.y+h*.08f*cosf(b)-u*state.eye.y*.08f};
         C palette[]={0xffc079,0x85eaff,0xb493ff,0xff896d};

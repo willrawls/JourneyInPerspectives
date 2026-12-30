@@ -38,7 +38,7 @@ Each pivot rotates the weighted coordinates in a plane before projection. Built-
 
 At the desired point, choose an observer with **O**, then press **F3**. Try the included sketch.txt. Each nonblank UTF-8 line becomes a point, an informational dimension and an observer derived from the active one. Write a short title followed by a vertical bar and an observation, or use ordinary text with the first 20 characters as its title. Duplicate titles get numbered. Import up to 128 observations of 2048 characters each per file, up to 512 KiB.
 
-The importer links each observation back to the current point. It matches whole names in the text against existing and newly created points, including later lines. Lines sharing a named existing subject also connect. Named dimensions gain emphasis. Imported rooms reuse linked artwork. This is local name matching, so use exact subject names for reliable links. The app opens the first new point and its perspective in cruise mode. Use O or P to revisit the perspectives.
+The importer links each observation back to the current point. It matches whole names in the text against existing and newly created points, including later lines. Lines sharing a named existing subject also connect. Named dimensions gain emphasis. This is local name matching, so use exact subject names for reliable links. The app opens the first new point and its perspective in cruise mode. Use O or P to revisit the perspectives.
 
 The photograph and source text stay under %LOCALAPPDATA%\JourneyInPerspectives in original.jpg and observers.jsonl. Importing the same file again adds another set. The public repository includes only the illustrative sample.
 
@@ -46,7 +46,7 @@ The photograph and source text stay under %LOCALAPPDATA%\JourneyInPerspectives i
 
 Inside a point, labeled axes radiate from your position. Gold indicates source dimensions, white marks the selected axis, and + or − identifies the pole facing you. The room labels up to nine axes (five in a narrow pane). Use **F9** for the full list. Select a label or press its cruise key to emphasize that axis. Hold the key to pivot, Shift to reverse. **Shift + Enter** enters the active source dimension. **N** toggles the interpretation card.
 
-Mint points are words or two-word phrases extracted locally when you analyze a source. The index uses sentence overlap with the existing interpretation, term frequency and distinctiveness to choose terms. The seven highest-ranked terms share the room with related graph points. Rankings reflect the active axis, current point, observer subjects and reading, and terms found in the same sentences. They are estimates, not measured probabilities. Enter a term and use **F8** for its passage, occurrence count and relative associations. Term rooms reuse artwork from a related point.
+Mint points are words or two-word phrases extracted locally when you analyze a source. The index uses sentence overlap with the existing interpretation, term frequency and distinctiveness to choose terms. The seven highest-ranked terms share the room with related graph points. Rankings reflect the active axis, current point, observer subjects and reading, and terms found in the same sentences. They are estimates, not measured probabilities. Enter a term and use **F8** for its passage, occurrence count and relative associations.
 
 **Y** creates your own perspective starting with the selected term. Add subjects with Tab and save with Enter. Use **O**, **P** and **C** to compare observers. The same source can bring different terms forward in each pane. Older analyses without a term index can be indexed by applying a new reading.
 
@@ -62,9 +62,13 @@ The application starts full screen on the map. Press **M** to stand inside your 
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
-## Illustrated rooms
+## Moving backgrounds and illustrated rooms
 
-Each node has an original image. The renderer wraps it across the forward hemisphere, blends an observer-specific neighbor into the rear hemisphere and shades the poles. This is a spherical projection of illustrations with a 3D network over it. The ten observer profiles share the paintings and differ in color, framing, direction, dimensional weighting and subject links.
+Imported points and terms open into a moving panorama. The point's name, dimension weights and observer shape the pattern and colors. As you move, nearby dust shifts faster than the distant bands of light. Zoom eases in and out. Switching points or observers blends from the last visible background, even when you switch again during a transition.
+
+**Ctrl+Space** or **Drift** freezes and resumes ambient motion independently of the simulation. **Ctrl+D** switches imported rooms between generated panoramas and linked artwork. Both settings reset on launch. For an unobstructed view, use **H** and **U**. Drift pauses when the app loses focus.
+
+Each original node keeps its illustration. The renderer wraps it across the forward hemisphere, blends an observer-specific neighbor into the rear hemisphere and shades the poles. This is a spherical projection of illustrations with a 3D network over it. The ten observer profiles share the paintings and differ in color, framing, direction, dimensional weighting and subject links.
 
 Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside your starting point, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
 

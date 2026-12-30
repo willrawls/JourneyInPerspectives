@@ -82,6 +82,7 @@ struct World {
     int count()const{return int(dimensions.size());}
     static int group(int k){return k<100?k/25:2;}
     vector<Node> nodes;
+    int originalCount=0;
     vector<Observer> obs;
     map<S,int> ids;
     map<S,pair<S,int>> aiAxes;
@@ -153,6 +154,7 @@ struct World {
             o.turn=float(j.GetNamedNumber(L"turn",0));
             obs.push_back(o);
         }
+        originalCount=int(nodes.size());
         check(obs.size()>=2);
         id(L"You");
     }

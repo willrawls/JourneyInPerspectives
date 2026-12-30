@@ -9,13 +9,21 @@
 #include <functional>
 #include <sstream>
 
-enum Action {RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
     Art art;
     filesystem::path personal;
-    bool artOnly=false;
+    bool artOnly=false,ambient=true;
+    float idleFrame=0,zoomGoal=0;
+    struct Background {
+        int focus=-1,view=-1,second=-1;
+        bool inside=false,compare=false,generated=false;
+        bool operator==(const Background&)const=default;
+    } shown;
+    int portalTarget=-1;
+    bool blendChanges=true;
     HWND hwnd{};
     bool full=false,detail=true;
     WINDOWPLACEMENT saved{sizeof(WINDOWPLACEMENT)};
@@ -49,7 +57,7 @@ struct App: Connections {
     const Node& node(int i) const{return world.nodes[i];}
     void reset(){
         cruising=false;lastAxis=-1;bankStart=0;
-        flight={};s=State{};s.focus=world.id(L"You");s.second=min(2,int(world.obs.size())-1);
+        zoomGoal=0;flight={};s=State{};s.focus=world.id(L"You");s.second=min(2,int(world.obs.size())-1);
         selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
     }
     void bookmarks(bool save){
@@ -95,12 +103,12 @@ struct App: Connections {
             s.arrive(i);detail=true;arrival=0;
             if(world.dimension(i)>=0)lastAxis=s.attention=world.dimension(i);
         }
-        selected=i;s.eye={};s.zoom=1;
+        zoomGoal=0;selected=i;s.eye={};s.zoom=1;
     }
     void previous(){
         if(flight.active()){flight={};selected=s.focus;return;}
         if(history.empty())return;
-        s=history.back();lastAxis=s.attention;history.pop_back();selected=s.focus;arrival=0;
+        zoomGoal=0;s=history.back();lastAxis=s.attention;history.pop_back();selected=s.focus;arrival=0;
     }
     void hit(R r,Action a,int i=0){hits.push_back({r,a,i});}
     void button(R r,const S& title,Action a,bool active=false,int i=0){
@@ -166,6 +174,7 @@ struct App: Connections {
         case Weight:case Timeline:drag=h;SetCapture(hwnd);change(h,p);break;
         case Play:playing=!playing;break;
         case Rate:speed=speed==1?2.f:speed==2?-1.f:1.f;break;
+        case Drift:ambient=!ambient;break;
         case Trails:trails=!trails;break;
         case Help:menu=old==3?0:3;break;
         case Follow:enter(i);break;
@@ -180,13 +189,13 @@ struct App: Connections {
             if(i<0){
                 marks.insert(marks.begin(),s);if(marks.size()>8)marks.pop_back();
                 bookmarks(true);menu=4;
-            }else{history.push_back(s);s=marks[i];lastAxis=s.attention;selected=s.focus;playing=false;}
+            }else{history.push_back(s);zoomGoal=0;s=marks[i];lastAxis=s.attention;selected=s.focus;playing=false;}
             break;
         default:break;
         }
     }
     void toggleMap(){
-        flight={};selected=s.focus;
+        zoomGoal=0;flight={};selected=s.focus;
         if(!s.inside){s.arrive(s.focus);detail=true;}
         else{s.inside=false;s.yaw=.55f;s.pitch=.31f;s.eye={};s.zoom=1;}
     }
@@ -365,7 +374,7 @@ struct App: Connections {
         collectPairs(world);
         menu=10;dirty=true;
     }
-    void key(WPARAM k,bool repeat=false){
+    void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
         if(menu==9){
             if(k==VK_ESCAPE)menu=0;
@@ -373,8 +382,8 @@ struct App: Connections {
             else if(k==VK_RETURN&&!repeat)saveName(personal.parent_path()/L"explorer.txt");
             return;
         }
-        if(k=='N'&&GetKeyState(VK_CONTROL)<0&&menu!=5){if(!repeat)beginName();return;}
-        if(k=='B'&&GetKeyState(VK_CONTROL)<0&&menu!=5){
+        if(k=='N'&&ctrl&&menu!=5){if(!repeat)beginName();return;}
+        if(k=='B'&&ctrl&&menu!=5){
             if(!repeat){if(menu==10)menu=0;else openConnections();}
             return;
         }
@@ -400,6 +409,13 @@ struct App: Connections {
                     s.weight[2]=1;enter(point);s.arrive(point);chooseAxis(axis);
                     detail=true;s.compare=false;
                 }
+            }
+            return;
+        }
+        if(!menu&&ctrl&&(k==VK_SPACE||k=='D')){
+            if(!repeat){
+                if(k==VK_SPACE)ambient=!ambient;
+                else art.procedural=!art.procedural;
             }
             return;
         }
@@ -534,7 +550,7 @@ struct App: Connections {
             for(int i=0;i<16;i++)if(k==WPARAM(keys[i])){
                 if(!repeat&&bankStart+i<nextBank(world.count())&&s.weight[World::group(bankStart+i)]){
                     if(!flight.active()&&s.attention!=bankStart+i)selected=s.focus;
-                    pivot(s,bankStart+i,GetKeyState(VK_SHIFT)<0?-.06f:.06f);
+                    pivot(s,bankStart+i,shift?-.06f:.06f);
                 }
                 return;
             }
@@ -577,7 +593,7 @@ struct App: Connections {
         case 'I':case 'K':s.pitch=clamp(s.pitch+(k=='I'?-.075f:.075f),-1.5707963f,1.5707963f);return;
         case 'J':case 'L':s.yaw+=k=='J'?-.085f:.085f;return;
         case VK_ADD:case VK_OEM_PLUS:case VK_SUBTRACT:case VK_OEM_MINUS:
-            if(!flight.active())s.zoom=clamp(s.zoom*((k==VK_ADD||k==VK_OEM_PLUS)?1.12f:1/1.12f),.22f,7.f);
+            if(!flight.active())magnifyBy((k==VK_ADD||k==VK_OEM_PLUS)?1.12f:1/1.12f);
             return;
         case 'U':artOnly=!artOnly;return;
         case '0':if(s.inside&&!flight.active()){s.yaw+=3.14159265f;s.pitch=0;}return;
@@ -602,7 +618,7 @@ struct App: Connections {
         case VK_HOME:reset();break;
         case VK_BACK:previous();break;
         case VK_RETURN:
-            if(cruising&&GetKeyState(VK_SHIFT)<0&&s.axis(world)>=100&&world.ids.contains(world.dimensions[s.axis(world)]))
+            if(cruising&&shift&&s.axis(world)>=100&&world.ids.contains(world.dimensions[s.axis(world)]))
                 enter(world.id(world.dimensions[s.axis(world)]));
             else enter(selected);
             break;
@@ -633,10 +649,27 @@ struct App: Connections {
         }
         dirty=true;
     }
+    void magnifyBy(float factor){
+        zoomGoal=clamp((zoomGoal>0?zoomGoal:s.zoom)*factor,.22f,7.f);
+    }
+    void backgroundTick(float dt){
+        if(zoomGoal>0){
+            s.zoom+=(zoomGoal-s.zoom)*(1-expf(-dt*13));
+            if(fabsf(zoomGoal-s.zoom)<.0005f){s.zoom=zoomGoal;zoomGoal=0;}
+            dirty=true;
+        }
+        if(art.fade<1){art.advance(dt);dirty=true;}
+        if(!ambient||menu)return;
+        ambientTime+=dt;
+        idleFrame+=dt;
+        // Limit idle redraws for remote sessions. Input still draws immediately.
+        if(idleFrame>=1.f/24){dirty=true;idleFrame=fmodf(idleFrame,1.f/24);}
+    }
     void tick(){
         auto now=GetTickCount64();
         float dt=min(.08f,(now-last)*.001f);last=now;
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        backgroundTick(dt);
         advance(dt);
         if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
         if(playing){s.time=fmodf(s.time+1+speed*dt/36,1);dirty=true;}
@@ -644,6 +677,7 @@ struct App: Connections {
         if(cruising&&!menu)for(int k=bankStart;k<nextBank(world.count());k++){
             if(down(keys[k-bankStart])){pivot(s,k,dt*(down(VK_SHIFT)?-1.15f:1.15f));dirty=true;}
         }
+        if(down(VK_CONTROL))return;
         V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
         if(!menu&&!flight.active()&&v.length()>0){
             moveBy(v,dt*.75f);
@@ -695,11 +729,11 @@ struct App: Connections {
     void travel(int target,float ticks){
         if(target==s.focus)target=-1;
         if(flight.active()||(ticks>0&&target>=0)){
-            flight.scroll(target,ticks);
+            zoomGoal=0;flight.scroll(target,ticks);
             selected=flight.target;
             return;
         }
-        if(ticks<0 && s.zoom<=1 && !history.empty()){
+        if(ticks<0 && (zoomGoal>0?zoomGoal:s.zoom)<=1 && !history.empty()){
             State child=s;
             previous();
             auto n=s.neighbors(world);
@@ -710,7 +744,7 @@ struct App: Connections {
             arrival=1;
             return;
         }
-        s.zoom=clamp(s.zoom*powf(1.12f,ticks),.22f,7.f);
+        magnifyBy(powf(1.12f,ticks));
     }
     void advance(float dt){
         if(!flight.active())return;
@@ -735,12 +769,13 @@ struct App: Connections {
         return {target,destination,12+u*.59f*depth*depth+.56f*max(w,h)*powf(depth,5)};
     }
     void backdrop(R r,int view){
-        if(s.inside)art.paint(world,s,view,r,centerOf(r),0,scale);
+        art.paint(world,s,view,r,centerOf(r),0,scale,ambientTime);
         if(flight.active()&&flight.depth>0){
             auto g=geometry(r,view);
             State incoming=s;
             incoming.arrive(flight.target);
-            art.paint(world,incoming,view,r,g.destination,g.radius,scale);
+            if(world.dimension(flight.target)>=0)incoming.attention=world.dimension(flight.target);
+            art.paint(world,incoming,view,r,g.destination,g.radius,scale,ambientTime);
         }
     }
     void scene(R r,int view){
@@ -766,6 +801,7 @@ struct App: Connections {
 
             auto old=s;
             s.arrive(flight.target);
+            if(world.dimension(flight.target)>=0)s.attention=world.dimension(flight.target);
             float scaleIn=min(1.f,2*radius/u);
             auto xf=Matrix3x2F::Translation(-center.x,-center.y)*
                 Matrix3x2F::Scale(scaleIn,scaleIn)*
@@ -1053,8 +1089,9 @@ struct App: Connections {
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
                 L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
                 L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
-                L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close"};
-            for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
+                L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close",
+                L"Ctrl+Space   Background motion     Ctrl+D   Generated / art"};
+            for(auto t:lines){y+=25;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
         }
@@ -1103,8 +1140,34 @@ struct App: Connections {
     }
     bool verifyPixels=false;
     unsigned long long sample=0;
+    void testBackground(int id){
+        reset();artOnly=clean=true;
+        s.arrive(id);selected=id;draw();
+        auto still=sample;
+        backgroundTick(2.f);draw();
+        check(sample!=still&&s.time==0&&!playing);
+        still=sample;key(VK_SPACE,false,true);check(!ambient&&!playing);
+        key('D',false,true);check(!art.procedural);key('D',false,true);check(art.procedural);
+        backgroundTick(2.f);draw();check(sample==still);
+        magnifyBy(1.5f);backgroundTick(.04f);check(s.zoom>1&&s.zoom<1.5f);
+        for(int i=0;i<25;i++)backgroundTick(.04f);
+        check(s.zoom==1.5f);
+        draw();still=sample;
+        blendChanges=true;
+        enter(id+1);draw();check(art.fade==0);
+        backgroundTick(.45f);draw();check(sample!=still&&art.fade>0&&art.fade<1);
+        enter(id+2);draw();check(art.fade==0);
+        backgroundTick(1.3f);draw();check(art.fade==1);
+        still=sample;draw();check(sample==still);
+        flight={id+3,.9999f,1};draw();advance(.016f);draw();
+        check(s.focus==id+3&&art.fade==1);
+        blendChanges=false;
+        s.arrive(0);selected=0;draw();still=sample;
+        ambient=true;backgroundTick(2.f);draw();check(sample==still);
+        reset();
+    }
     void renderTests(){
-        verifyPixels=true;beginName();draw();key(VK_ESCAPE);artOnly=true;clean=true;
+        blendChanges=false;verifyPixels=true;beginName();draw();key(VK_ESCAPE);artOnly=true;clean=true;
         set<unsigned long long> images;
         for(int i=0;i<int(world.nodes.size());i++){
             s.arrive(i);selected=i;draw();
@@ -1129,6 +1192,11 @@ struct App: Connections {
         if(!rt||IsIconic(hwnd))return;
         dirty=false;hits.clear();
         float x=clean?W:W-274,y=clean?0.f:60.f,t=clean?H:H-98;
+        Background next{s.focus,s.view,s.compare?s.second:-1,s.inside,s.compare,art.procedural};
+        if(blendChanges&&shown.focus>=0&&!(shown==next)&&portalTarget!=s.focus)
+            art.transition();
+        shown=next;
+        portalTarget=flight.depth>.95f?flight.target:-1;
         art.begin(*this);
         if(s.compare){backdrop({0,y,x/2,t},s.view);backdrop({x/2,y,x,t},s.second);}
         else backdrop({0,y,x,t},s.view);
@@ -1162,7 +1230,7 @@ struct App: Connections {
             button({x-103,t+9,x-15,t+39},L"Recenter",Reset);
             button({15,t+52,80,t+84},playing?L"Pause":L"Play",Play,playing);
             button({88,t+52,140,t+84},speed==1?L"1×":speed==2?L"2×":L"−1×",Rate);
-            label(L"Simulated time",{153,t+52,249,t+84},12,dim);
+            button({148,t+52,243,t+84},ambient?L"Drift on":L"Drift off",Drift,ambient);
             float a=255,b=x-151;
             box({a,t+66,b,t+70},edge,2);box({a,t+66,a+(b-a)*s.time,t+70},gold,2);
             dot({a+(b-a)*s.time,t+68},6,gold);hit({a,t+52,b,t+84},Timeline);
@@ -1195,7 +1263,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     case WM_ERASEBKGND:return 1;
     case WM_TIMER:a.checkLibrary();a.tick();if(a.dirty)a.draw();return 0;
     case WM_CHAR:a.character(wchar_t(wp));return 0;
-    case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0);return 0;
+    case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0);return 0;
     case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
     case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
     case WM_LBUTTONUP:case WM_RBUTTONUP:ReleaseCapture();return 0;
@@ -1400,6 +1468,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.art.load(app.device.Get(),filesystem::path(path).parent_path()/L"art",app.world);
         if(!app.personal.empty())app.art.loadPhoto(app.device.Get(),app.personal.parent_path()/L"original.jpg");
         if(verifyBook){
+            app.blendChanges=false;
             check(app.latest.point>=0);
             app.verifyPixels=true;
             app.openConnections();
@@ -1451,6 +1520,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             string text((istreambuf_iterator<char>(example)),{});
             int id=sources::apply(app.world,sources::record(winrt::to_hstring(text).c_str(),L"William",L"Drawing"));
             check(app.world.count()==104&&app.world.obs.size()==14);
+            app.testBackground(id);
             app.clean=app.artOnly=false;app.bankStart=100;
             for(int i=0;i<4;++i){
                 app.s.arrive(id+i);app.selected=id+i;app.s.view=10+i;
