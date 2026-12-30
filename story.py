@@ -23,6 +23,36 @@ summaries. Write in English. Give a title under 40 characters and exactly three 
 Each scene has a short heading and 4 to 6 short paragraphs totaling 140 to 180 words.
 Plain text only. No markdown."""
 
+VIEW_PAGES = {
+    "story": "A short story",
+    "interpretation": "My interpretation",
+    "analysis": "Analysis",
+    "experiment": "What would change my mind?",
+}
+VIEW_TASK = """Write four distinct pages in English about the supplied directed step alone.
+Use the point of departure and the target in that order. Without a departure, cover the target
+alone. You is the explorer, addressed as you. Write in my first-person voice as The Intelligence,
+a thoughtful AI talking with a curious adult in their twenties. Use specific, plain language.
+Each field is a list of 3 to 5 short paragraphs totaling 125 to 165 words per page.
+Story: invent one warm, slightly funny scene with a choice, a consequence and a payoff.
+Interpretation: explain in first person what I make of this particular transition and why.
+Analysis: separate what is in the supplied view or excerpt from inference. Use the source
+and passage label when provided. Explore the active lens, or contrast the two lenses if present.
+Projected axes are model associations, never measurements of a person. Use only relevant ones.
+Experiment: offer a genuinely different explanation and a small, doable test with a question,
+a prediction for each account and an observation that would make me revise my reading.
+Do not assume the explorer feels the named emotion or has any particular history. The story
+is fiction, never evidence. Avoid diagnoses, invented quotes, generic advice, markdown,
+headings, and summaries of an entire book."""
+
+def view_report(selection, key, config):
+    # The explorer display name is only used for typesetting on this machine.
+    payload = {k: selection[k] for k in ("from", "target", "stage", "activeAxis", "lenses") if k in selection}
+    pages = request(key, VIEW_TASK, payload, {k: [""] for k in VIEW_PAGES},
+                    model=config.get("model") or MODEL, effort=config.get("effort", "low"))
+    scenes = [{"heading": label, "paragraphs": pages[k]} for k, label in VIEW_PAGES.items()]
+    return {"title": selection["localTitle"], "scenes": scenes}
+
 def context(home, selection):
     books = {}
     latest = None
@@ -59,6 +89,9 @@ def render(story, data):
     for name, file in [("Book", "georgia.ttf"), ("Display", "georgiab.ttf"), ("UI", "segoeui.ttf")]:
         pdfmetrics.registerFont(TTFont(name, str(fonts / file)))
     scenes = story["scenes"]
+    view = data.get("kind") == "view"
+    if view and len(scenes) != 4:
+        raise ValueError("Interpret requires exactly four pages.")
     if not 1 <= len(scenes) <= 5 or not story["title"].strip():
         raise ValueError("Unexpected story length. Try Story again.")
     buf = BytesIO()
@@ -75,9 +108,22 @@ def render(story, data):
                 style = ParagraphStyle("page", fontName=font, fontSize=pt, leading=pt*1.38, textColor=color)
                 p = Paragraph(escape(text), style)
                 blocks.append((p, p.wrap(424, 700)[1], gap))
-            if i == 1:
+            if view:
+                block(scene["heading"], "Display", 22, ink, 10)
+                block(story["title"], "UI", 14, teal, 15)
+                if i == 3:
+                    for point in (data.get("from", {}), data["target"]):
+                        if point.get("source"):
+                            source = point["source"]
+                            if "excerpt" in point:
+                                name, sep, passage = source.rpartition(" · ")
+                                if sep:
+                                    source = name+" · passage "+passage
+                            block(point["name"]+"   /   "+source, "UI", 11, teal, 10)
+            elif i == 1:
                 block(story["title"], "Display", 26, ink, 12)
-            block(scene["heading"], "UI", 16, teal, 16)
+            if not view:
+                block(scene["heading"], "UI", 16, teal, 16)
             for para in scene["paragraphs"]:
                 block(para, "Book", size, ink, 9)
             if sum(h+g for _, h, g in blocks) <= 592:
@@ -91,7 +137,7 @@ def render(story, data):
         c.drawString(58,706,"JOURNEY IN PERSPECTIVES     /     THE INTELLIGENCE")
         c.setStrokeColor(teal)
         c.setLineWidth(.65)
-        for j in range(3):
+        for j in range(len(scenes)):
             x = 444+j*11
             c.circle(x,710,12)
             c.setFillColor(gold if j+1==i else teal)
@@ -105,17 +151,23 @@ def render(story, data):
         c.line(58,59,482,59)
         c.setFont("UI",10)
         c.setFillColor(teal)
-        c.drawString(58,38,("Inspired by "+data["collection"]+"   /   "+data["observer"])[:68])
+        footer = ("Observer    /    " + " + ".join(lens["observer"] for lens in data["lenses"])
+                  if view else "Inspired by "+data["collection"]+"   /   "+data["observer"])
+        while c.stringWidth(footer, "UI", 10)>360:
+            footer = footer[:-2]+"…"
+        c.drawString(58,38,footer)
         c.drawRightString(482,38,f"{i}   /   {len(scenes)}")
         c.showPage()
     c.save()
     return buf.getvalue()
 
 def create(folder, data, key, config):
-    result = request(key, TASK, data, SHAPE, model=config.get("model") or MODEL,
-                     effort=config.get("effort", "low"))
+    view = data.get("kind") == "view"
+    result = view_report(data, key, config) if view else request(
+        key, TASK, data, SHAPE, model=config.get("model") or MODEL, effort=config.get("effort", "low"))
     pdf = render(result, data)
-    path = folder / datetime.now().strftime("Journey Story %Y-%m-%d %H%M%S-%f.pdf")
+    label = "Interpretation" if view else "Story"
+    path = folder / datetime.now().strftime(f"Journey {label} %Y-%m-%d %H%M%S-%f.pdf")
     with path.open("xb") as f:
         f.write(pdf)
     return path
@@ -126,18 +178,23 @@ def main(session):
     home = session.parent
     init_log(home)
     root = tk.Tk()
-    root.title("Story")
+    label = "Story"
     root.withdraw()
     root.attributes("-topmost", True)
     try:
         selection = read(session)
         session.unlink()
-        data = context(home, selection)
+        view = selection.get("kind") == "view"
+        label = "Interpret" if view else "Story"
+        root.title(label)
+        data = selection if view else context(home, selection)
         import reportlab
         from library_key import machine_key
-        prefs = home / "story-folder.json"
+        prefs = home / ("interpret-folder.json" if view else "story-folder.json")
         previous = read(prefs)["folder"] if prefs.exists() else str(Path.home()/"Documents")
-        folder = filedialog.askdirectory(parent=root, title="Choose where to save your story", initialdir=previous)
+        folder = previous if view and prefs.exists() and Path(previous).is_dir() else None
+        if not folder:
+            folder = filedialog.askdirectory(parent=root, title=f"{label} — Choose PDF folder", initialdir=previous)
         if not folder:
             return
         save(prefs, {"folder": folder})
@@ -146,13 +203,17 @@ def main(session):
         mode = config.get("mode", "Environment")
         key = "" if mode == "Ask each time" else (machine_key() if mode=="System key" else os.getenv(TOKEN) or machine_key())
         if not key:
-            key = simpledialog.askstring("Story","OpenAI API key for this story",show="*",parent=root)
+            key = simpledialog.askstring(label,"OpenAI API key for this PDF",show="*",parent=root)
         if not key:
             return
-        if not messagebox.askokcancel("Write a story?", f"{data['collection']}   /   {data['observer']}\n\nSend the applied summary, selected point, observer and linked interpretations to OpenAI using {config.get('model') or MODEL}? API charges may apply.\n\nSave in {folder}", parent=root):
+        if view:
+            description = data["localTitle"]+"\n\nSend these points, their supporting text, observer and projected axes"
+        else:
+            description = f"{data['collection']}   /   {data['observer']}\n\nSend the applied summary, selected point, observer and linked interpretations"
+        if not messagebox.askokcancel(label, f"{description} to OpenAI using {config.get('model') or MODEL}? API charges may apply.\n\nSave in {folder}", parent=root):
             return
         root.deiconify()
-        ttk.Label(root,text="Writing your story…",padding=24).pack()
+        ttk.Label(root,text="Interpreting this view…" if view else "Writing your story…",padding=24).pack()
         bar = ttk.Progressbar(root,mode="indeterminate",length=320)
         bar.pack(padx=24,pady=(0,22))
         bar.start()
@@ -170,20 +231,20 @@ def main(session):
                 root.after(150,poll)
                 return
             if isinstance(result,Exception):
-                log.error("Story failed %s",type(result).__name__)
-                messagebox.showerror("Story",str(result) if isinstance(result,ValueError) else "Could not create the PDF. Check the folder and analysis.log.",parent=root)
-            elif messagebox.askyesno("Story saved",f"{result}\n\nOpen the PDF now?",parent=root):
+                log.error("%s failed %s",label,type(result).__name__)
+                messagebox.showerror(label,str(result) if isinstance(result,ValueError) else "Could not create the PDF. Check the folder and analysis.log.",parent=root)
+            elif view or messagebox.askyesno("Story saved",f"{result}\n\nOpen the PDF now?",parent=root):
                 try:
                     os.startfile(result)
                 except OSError:
-                    messagebox.showinfo("Story",f"Open this file with your PDF reader.\n{result}",parent=root)
+                    messagebox.showinfo(label,f"Open this file with your PDF reader.\n{result}",parent=root)
             root.quit()
         Thread(target=work,daemon=True).start()
         poll()
         root.mainloop()
     except Exception as exc:
-        log.error("Story setup %s",type(exc).__name__)
-        messagebox.showerror("Story", "Install ReportLab with python -m pip install reportlab" if isinstance(exc,ImportError) else str(exc),parent=root)
+        log.error("%s setup %s",label,type(exc).__name__)
+        messagebox.showerror(label, "Install ReportLab with python -m pip install reportlab" if isinstance(exc,ImportError) else str(exc),parent=root)
     finally:
         root.destroy()
 

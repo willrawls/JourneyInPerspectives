@@ -55,6 +55,7 @@ struct Journeys {
     bool recording()const{return out.is_open();}
     bool replaying()const{return in.is_open();}
     bool paused=false;
+    int previousFocus=-1,currentFocus=-1;
     int nodes=0,views=0,axisCount=0;
     ULONGLONG start=0,stamp=0,duration=0,nextAt=0;
     Moment next;
@@ -103,12 +104,15 @@ struct Journeys {
         string tag;uint64_t id;int last;
         check((in>>tag>>nodes>>views>>axisCount>>id>>duration>>last>>nextAt)&&tag=="JIP1"&&id==identity(w)&&nextAt==0);
         next.read(in,nodes,views,axisCount);
-        stamp=0;paused=false;
+        stamp=0;paused=false;previousFocus=currentFocus=-1;
     }
     bool advance(ULONGLONG ms,Moment& current){
         stamp=min(duration,stamp+ms);
         bool changed=false;
         while(nextAt<=stamp){
+            if(next.v.state.focus!=currentFocus){
+                previousFocus=currentFocus;currentFocus=next.v.state.focus;
+            }
             current=next;changed=true;
             in>>ws;
             if(in.eof()){

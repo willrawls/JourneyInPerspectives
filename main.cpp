@@ -12,7 +12,7 @@
 #include "guide.h"
 #include "tours.h"
 
-enum Action {Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -145,11 +145,12 @@ struct App: Connections {
             float x=(W-500)/2;
             if(!clean){
                 label(world.observerTitle(s.view),{18,8,x-6,51},17,gold,true);
-                label(world.title(s.focus),{x+505,8,W-12,51},15,sky,true);
+                label(world.title(s.focus),{x+505,8,W-110,51},15,sky,true);
             }
             box({x,8,x+500,54},0x0b1422,8);
             label((journeys.ended()?S(L"End   "):S(L"Replay   "))+Journeys::timeLabel(journeys.stamp)+L" / "+Journeys::timeLabel(journeys.duration),
                 {x+12,12,x+176,50},13,sky,true);
+            button({W-106,13,W-12,47},L"Interpret",InterpretView,true);
             if(!journeys.ended())button({x+178,14,x+268,48},journeys.paused?L"Resume":L"Pause",PauseReplay);
             button({x+275,14,x+384,48},L"Explore here",StayHere,true);
             button({x+391,14,x+492,48},L"Exit   Esc",EndReplay);
@@ -262,7 +263,8 @@ struct App: Connections {
         }
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
         if(it==hits.rend()){menu=0;return;}
-        if(journeys.replaying()){replayControl(it->action);return;}
+        if(twice&&(it->action==InterpretView||it->action==Story))return;
+        if(journeys.replaying()&&it->action!=InterpretView){replayControl(it->action);return;}
         if(twice&&(it->action==RecordJourney||it->action==BrowseJourneys))return;
         applyAction(*it,p,twice);
     }
@@ -301,6 +303,7 @@ struct App: Connections {
         case Trails:trails=!trails;break;
         case Help:helpIndex=0;menu=old==3?0:3;break;
         case HelpTopic:helpIndex=i;menu=3;break;
+        case InterpretView:interpretView();break;
         case Story:story();break;
         case Follow:enter(i);break;
         case Create:beginObserver();break;
@@ -430,6 +433,66 @@ struct App: Connections {
     HANDLE libraryProcess=nullptr;
     filesystem::path session;
     int helpIndex=0;
+    winrt::Windows::Data::Json::JsonObject currentReading()const{
+        using namespace winrt::Windows::Data::Json;
+        int target=flight.active()?flight.target:selected;
+        int from=s.focus;
+        if(target==s.focus){
+            from=journeys.replaying()?journeys.previousFocus:-1;
+            if(!journeys.replaying())for(auto it=history.rbegin();it!=history.rend();++it){
+                if(it->state.focus!=target){from=it->state.focus;break;}
+            }
+        }
+        auto point=[&](int id){
+            JsonObject item;
+            bool person=id==world.id(L"You");
+            item.SetNamedValue(L"name",JsonValue::CreateStringValue(person?S(L"You"):world.title(id)));
+            if(person)return item;
+            auto& n=node(id);
+            if(world.terms.contains(id)){
+                item.SetNamedValue(L"source",JsonValue::CreateStringValue(n.note));
+                item.SetNamedValue(L"excerpt",JsonValue::CreateStringValue(n.inside.substr(0,800)));
+            }else{
+                item.SetNamedValue(L"meaning",JsonValue::CreateStringValue(n.inside.substr(0,800)));
+                if(world.dimension(id)>=0)
+                    item.SetNamedValue(L"source",JsonValue::CreateStringValue(world.aiAxes.at(n.name).first));
+            }
+            return item;
+        };
+        JsonObject data;
+        data.SetNamedValue(L"kind",JsonValue::CreateStringValue(L"view"));
+        S path=from<0?L"":world.title(from)+L" → ";
+        data.SetNamedValue(L"localTitle",JsonValue::CreateStringValue(path+world.title(target)));
+        if(from>=0)data.SetNamedValue(L"from",point(from));
+        data.SetNamedValue(L"target",point(target));
+        data.SetNamedValue(L"stage",JsonValue::CreateStringValue(flight.active()?L"approaching":
+            target!=s.focus?L"selected":s.inside?L"inside":L"map"));
+        int axis=s.axis(world);
+        if(axis>=0)data.SetNamedValue(L"activeAxis",JsonValue::CreateStringValue(world.dimensions[axis]));
+        JsonArray lenses;
+        auto lens=[&](int view){
+            JsonObject info;
+            info.SetNamedValue(L"observer",JsonValue::CreateStringValue(world.obs[view].name));
+            auto values=s.live(world,target,view);
+            auto ranks=s.prominent(values,axis);
+            stable_sort(ranks.begin(),ranks.end(),[&](int a,int b){return fabsf(values[a])>fabsf(values[b]);});
+            JsonArray prominent;
+            for(int k:ranks){
+                if(fabsf(values[k])<.0001f)break;
+                prominent.Append(JsonValue::CreateStringValue(world.dimensions[k]));
+                if(prominent.Size()==3)break;
+            }
+            info.SetNamedValue(L"strongestProjectedAxes",prominent);
+            lenses.Append(info);
+        };
+        lens(s.view);if(s.compare)lens(s.second);
+        data.SetNamedValue(L"lenses",lenses);
+        return data;
+    }
+    void interpretView(){
+        if(journeys.replaying()){journeys.paused=true;dirty=true;}
+        launchPdf(currentReading());
+    }
     void story(){
         if(latest.point<0){
             MessageBox(hwnd,L"Apply a reading in the F6 library first.",L"Story",MB_ICONINFORMATION);return;
@@ -447,6 +510,10 @@ struct App: Connections {
         field(L"observer",world.obs[s.view].name);
         field(L"point",s.focus==world.id(L"You")?L"You":world.title(s.focus));
         field(L"axis",axis>=0?world.dimensions[axis]:L"");
+        launchPdf(data);
+    }
+    void launchPdf(const winrt::Windows::Data::Json::JsonObject& data){
+        if(personal.empty()){MessageBox(hwnd,L"Local storage is unavailable.",L"PDF",MB_ICONWARNING);return;}
         wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
         auto helper=filesystem::path(exe).parent_path()/L"story.py";
         auto dataPath=personal.parent_path()/(L"story-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
@@ -454,7 +521,7 @@ struct App: Connections {
         S args=L"\""+helper.wstring()+L"\" \""+dataPath.wstring()+L"\"";
         if(!out||INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),nullptr,SW_SHOWNORMAL))<=32){
             error_code ec;filesystem::remove(dataPath,ec);
-            MessageBox(hwnd,L"Could not launch Story. Check pythonw.exe and write access.",L"Story",MB_ICONWARNING);
+            MessageBox(hwnd,L"Could not launch the PDF writer. Check pythonw.exe and write access.",L"PDF",MB_ICONWARNING);
         }
     }
     void library(){
@@ -529,6 +596,7 @@ struct App: Connections {
     }
     void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
+        if(!menu&&ctrl&&k=='I'){if(!repeat)interpretView();return;}
         if(journeys.replaying()){
             if(!repeat)replayControl(k==VK_ESCAPE?EndReplay:k==VK_RETURN?StayHere:k==VK_SPACE?PauseReplay:Close);
             return;
@@ -1256,8 +1324,8 @@ struct App: Connections {
             box({x,y,x+772,y+536},card,14);outline({x,y,x+772,y+536},edge,14);
             label(L"FIELD GUIDE",{x+24,y+8,x+180,y+48},13,sky,true);
             for(int i=0;i<int(size(guide));i++){
-                float top=y+50+36*i;
-                button({x+12,top,x+200,top+32},guide[i].title,HelpTopic,i==helpIndex,i);
+                float top=y+50+33*i;
+                button({x+12,top,x+200,top+30},guide[i].title,HelpTopic,i==helpIndex,i);
             }
             button({x+12,y+483,x+200,y+521},L"Close    Esc",Close);
             line({x+212,y+16},{x+212,y+520},edge);
@@ -1291,7 +1359,7 @@ struct App: Connections {
                 L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close",
                 L"Ctrl+Space   Background motion     Ctrl+D   Generated / art",
                 L"Ctrl+R   Record / stop     F10   Journeys     H   Hide panels",
-                L"Ctrl+S   Story     ↑ ↓   Browse help     Esc   Close"};
+                L"Ctrl+S   Story     Ctrl+I   Interpret     ↑ ↓   Browse help"};
             for(auto t:lines){y+=23;label(t,{x+25,y+32,x+535,y+60},14,dim);}
             return;
         }
@@ -1349,6 +1417,14 @@ struct App: Connections {
         for(int i=0;i<int(size(guide));i++){check(menu==3&&helpIndex==i);draw();key(VK_DOWN);}
         key(VK_ESCAPE);draw();
         int root=s.focus;
+        check(!currentReading().HasKey(L"from"));
+        check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==InterpretView&&h.rect.left>W/2;}));
+        selected=destination;
+        auto readingNow=currentReading();
+        check(readingNow.GetNamedObject(L"from").GetNamedString(L"name")==L"You");
+        check(S(readingNow.GetNamedObject(L"target").GetNamedString(L"name").c_str())==world.title(destination));
+        s.compare=true;check(currentReading().GetNamedArray(L"lenses").Size()==2);s.compare=false;
+        selected=root;
         if(latest.point>=0){
             check(s.sourceOnly&&s.inside&&s.view==0&&history.empty());
             auto points=s.neighbors(world);
@@ -1370,6 +1446,7 @@ struct App: Connections {
             wheel(pointer,1);check(zoomGoal==1&&!flight.active()&&s.focus==root&&history.empty());
             travel(destination,5);for(int j=0;j<100;j++)advance(.016f);
             check(s.focus==destination&&s.inside);
+            check(currentReading().GetNamedString(L"localTitle")==readingNow.GetNamedString(L"localTitle"));
             wheel(pointer,-1);check(s.focus==destination&&zoomGoal<1&&history.size()==1);
             key(VK_BACK);check(s.focus==root&&s.inside&&selected==destination);
             key(VK_BROWSER_FORWARD);check(s.focus==destination);home();
@@ -1390,6 +1467,7 @@ struct App: Connections {
         key(VK_SPACE);check(journeys.paused);key(VK_SPACE);
         replayTick(journeys.duration);draw();
         check(journeys.ended()&&s.focus==destination&&s.view==2&&s.compare&&s.pivots[2]==.34f&&s.yaw==.76f&&s.zoom==1.2f);
+        check(currentReading().GetNamedString(L"localTitle")==readingNow.GetNamedString(L"localTitle"));
         key(VK_ESCAPE);check(!journeys.replaying()&&s.focus==root);
         replay(journeys.path);replayTick(journeys.duration);key(VK_RETURN);
         check(!journeys.replaying()&&s.focus==destination);key(VK_BACK);check(s.focus==root);
@@ -1469,11 +1547,19 @@ struct App: Connections {
             button({253,13,315,47},L"Home",Start);
             button({325,13,458,47},world.observerTitle(s.view)+L"    ▾",ObserverA);
             button({468,13,558,47},L"Compare",Compare,s.compare);
-            if(s.compare)button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
-            if(W>=1030||(!s.compare&&W>=890))button({W-326,13,W-256,47},L"Story",Story);
+            float right=s.compare?696.f:558.f;
+            bool tight=W<right+349;
+            if(s.compare)button({568,13,tight?min(696.f,W-178):696.f,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
+            if(W>=right+426)button({W-420,13,W-350,47},L"Story",Story);
             else button({15,t-39,87,t-7},L"Story",Story);
-            button({W-249,13,W-142,47},L"Bookmarks",Save,menu==4);
-            button({W-134,13,W-84,47},L"Hide",Hide);
+            if(tight){
+                button({93,t-39,201,t-7},L"Bookmarks",Save,menu==4);
+                button({207,t-39,267,t-7},L"Hide",Hide);
+            }else{
+                button({W-343,13,W-236,47},L"Bookmarks",Save,menu==4);
+                button({W-229,13,W-179,47},L"Hide",Hide);
+            }
+            button({W-172,13,W-82,47},L"Interpret",InterpretView,true);
             button({W-76,13,W-16,47},L"Help",Help);
             panel(x);
             box({0,t,x,H},0x0b1422);line({0,t},{x,t},edge);

@@ -8,6 +8,14 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Your point and **The Intelligence** link both ways, even when source terms fill the room. The Intelligence uses the existing AI identifier to preserve recordings and applied readings. Links to patterns, signals, uncertainty, perspective and relation offer ways to explore how an interpretation forms. Ctrl+G includes the original network.
 
+## Interpret a step
+
+Click **Interpret** at the upper right or press **Ctrl+I**. Select a neighbor or start approaching one to read the path from your current point to that neighbor. Once inside, the last distinct point supplies the starting place. With no previous point the report covers the current one alone. During replay this pauses the journey. Compare includes both observers.
+
+The PDF has exactly four pages. A fictional story opens the report, followed by The Intelligence’s interpretation, an analysis of the available evidence, and a competing reading with a small experiment. The profile name in the path is typeset locally. The API receives the points, their relevant text, observer names, active dimension and strongest projected axes. These associations describe the simulation.
+
+Choose an output folder on first use. Each approved request saves a new file there and opens it in your PDF reader. Interpret uses the model and key settings from F6 and the same Python dependencies as Story. It works without a book.
+
 ## Story
 
 With an applied reading, click **Story** or press **Ctrl+S**. Pick a folder, review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app remembers your last folder, creates a timestamped file and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
