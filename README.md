@@ -2,6 +2,18 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick your own perspective, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## Help and The Intelligence
+
+**F1**, **V** or **Help** opens the guide. Shortcuts comes first. Click a topic or use Up and Down to see its purpose, controls and a suggested experiment. Esc closes it.
+
+Your point and **The Intelligence** link both ways, even when source terms fill the room. The Intelligence uses the existing AI identifier to preserve recordings and applied readings. Links to patterns, signals, uncertainty, perspective and relation offer ways to explore how an interpretation forms. Ctrl+G includes the original network.
+
+## Story
+
+With an applied reading, click **Story** or press **Ctrl+S**. Pick a folder, review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app remembers your last folder, creates a timestamped file and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
+
+The active book point, term or axis determines the reading. A book observer or the latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings and interpretations. It uses the OpenAI model and key settings from F6. API charges may apply. Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
+
 ## Your name
 
 On first launch, type your name and press Enter, or keep **You**. Change it later with **Ctrl+N** or **Your name** in the observer menu. The starting point and default perspective share this display name. It stays in `%LOCALAPPDATA%\JourneyInPerspectives\explorer.txt` for this Windows account. The network uses a stable identifier, so changing the display name preserves bookmarks and links. Source text and quotations keep their original wording.
@@ -113,6 +125,10 @@ Click **Record** or press **Ctrl+R**. Explore, then click **Stop recording** or 
 - **Esc** exits replay and restores your previous view.
 
 Local files in %LOCALAPPDATA%\JourneyInPerspectives\Journeys store timed camera and scene state, including partial approaches, observer comparisons, time and pivots. No screen video, audio or book text is recorded. Playback uses the current library. Later changes to associations can change the scene. If point, perspective or dimension identifiers no longer match, replay is refused.
+
+### Named observer journeys
+
+For a curated replay, save a UTF-8 JSON array in %LOCALAPPDATA%\JourneyInPerspectives\tours.json. Each item has a `title`, an `observer` other than the explorer and a `points` array of linked internal point names. For example, `[{"title":"Signal trail","observer":"Echo","points":["AI","Echo","Memory"]}]` follows two existing connections. Run `JourneyInPerspectives.exe --compose-tours` once. This creates local recordings with ten seconds per point and refuses to overwrite existing titles. `--check-tours` verifies observer, sequence and timing, then renders samples. Use F10 to open them.
 
 ## Travel through a point
 

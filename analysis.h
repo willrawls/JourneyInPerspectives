@@ -139,7 +139,7 @@ inline Entry apply(World& w,const JsonObject& record){
             check(i!=j);
             if(w.aiAxes.contains(w.nodes[j].name))
                 reasons[w.nodes[j].name]=link.GetObject().GetNamedString(L"why",L"").c_str();
-            body+=L"\n"+w.nodes[j].name+L"    "+S(link.GetObject().GetNamedString(L"why",L"").c_str());
+            body+=L"\n"+w.title(j)+L"    "+S(link.GetObject().GetNamedString(L"why",L"").c_str());
             if(primary<0&&!seen.contains(w.nodes[j].name))primary=j;
             if(find(n.links.begin(),n.links.end(),j)==n.links.end()){
                 n.links.push_back(j);w.nodes[j].links.push_back(i);
@@ -177,7 +177,7 @@ inline Entry apply(World& w,const JsonObject& record){
         else{id=int(w.obs.size())-1;w.aiViews[name]=owner;}
         S body=v.GetNamedString(L"reading",L"").c_str();
         body+=L"\n\nThrough "+w.obs[base].name+L"     /     ";
-        for(int target:subjects)body+=w.nodes[target].name+L"   ";
+        for(int target:subjects)body+=w.title(target)+L"   ";
         w.remember({name,owner,body,evidence(v),id,-1});
         if(first<0)first=id;
     }

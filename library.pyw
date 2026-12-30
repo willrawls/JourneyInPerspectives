@@ -10,7 +10,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
-import winreg
+from library_key import machine_key
 
 from terms import index_terms
 from interpret import init_log, log, options, TOKEN, MODEL, analyze, chunks, collect, read, save
@@ -49,15 +49,6 @@ if ($f.ShowDialog() -eq 'OK' -and $t.Text.Trim() -match '^[!-~]+$') {
     result = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), args, None, 0)
     if result <= 32:
         messagebox.showwarning("Settings", "System key setup was cancelled or unavailable.")
-
-
-def machine_key():
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
-                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as key:
-            return winreg.QueryValueEx(key, TOKEN)[0]
-    except OSError:
-        return ""
 
 
 def describe(graph):

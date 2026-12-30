@@ -103,6 +103,7 @@ struct World {
     static S keyName(const S& name){return name==L"William"?L"You":name;}
     S title(int i)const{
         if(nodes[i].name==L"You")return explorer;
+        if(nodes[i].name==L"AI")return L"The Intelligence";
         return terms.contains(i)?terms.at(i).word:nodes[i].name;
     }
     S observerTitle(int i)const{return obs[i].name==L"You"?explorer:obs[i].name;}
@@ -297,7 +298,7 @@ struct State {
         if(observer<0)observer=view;
         vector<int> out;
         for(int i:world.nodes[focus].links){
-            if(sourceOnly&&i<world.originalCount&&i!=world.id(L"You"))continue;
+            if(sourceOnly&&i<world.originalCount&&i!=world.id(L"You")&&i!=world.id(L"AI"))continue;
             if(visible(world,i))out.push_back(i);
         }
         // A reading can be reached from the explorer even if its analysis
@@ -329,6 +330,12 @@ struct State {
         if(k>=100&&world.ids.contains(world.dimensions[k])){
             int target=world.id(world.dimensions[k]);
             if(target!=focus)result.push_back(target);
+        }
+        // Reserve the two-way conversation even when ranked terms fill the room.
+        int person=world.id(L"You"),ai=world.id(L"AI");
+        if(focus==ai||focus==person||find(out.begin(),out.end(),ai)!=out.end()){
+            int peer=focus==ai?person:ai;
+            if(visible(world,peer)&&find(result.begin(),result.end(),peer)==result.end())result.push_back(peer);
         }
         stable_sort(out.begin(),out.end(),[&](int a,int b){
             return world.dimension(a)>world.dimension(b);

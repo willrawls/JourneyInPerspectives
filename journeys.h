@@ -88,8 +88,9 @@ struct Journeys {
         if(!force&&ms-stamp<30)return;
         stamp=ms;m.save(out,stamp);check(bool(out));
     }
-    void finish(const World& w,Moment m){
-        capture(m,true);
+    void finish(const World& w,Moment m,ULONGLONG scriptedDuration=0){
+        if(scriptedDuration)stamp=scriptedDuration;
+        else capture(m,true);
         nodes=int(w.nodes.size());views=int(w.obs.size());axisCount=w.count();
         out.seekp(0);
         out<<"JIP1 "<<nodes<<' '<<views<<' '<<axisCount<<' '<<identity(w)<<' '<<stamp<<' '<<m.v.state.focus;

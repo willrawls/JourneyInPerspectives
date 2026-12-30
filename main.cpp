@@ -9,8 +9,10 @@
 #include <functional>
 #include <sstream>
 #include "journeys.h"
+#include "guide.h"
+#include "tours.h"
 
-enum Action {ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -141,6 +143,10 @@ struct App: Connections {
             hits.clear();
             if(!clean)box({0,0,W,59},0x0b1422);
             float x=(W-500)/2;
+            if(!clean){
+                label(world.observerTitle(s.view),{18,8,x-6,51},17,gold,true);
+                label(world.title(s.focus),{x+505,8,W-12,51},15,sky,true);
+            }
             box({x,8,x+500,54},0x0b1422,8);
             label((journeys.ended()?S(L"End   "):S(L"Replay   "))+Journeys::timeLabel(journeys.stamp)+L" / "+Journeys::timeLabel(journeys.duration),
                 {x+12,12,x+176,50},13,sky,true);
@@ -293,7 +299,9 @@ struct App: Connections {
         case Rate:speed=speed==1?2.f:speed==2?-1.f:1.f;break;
         case Drift:ambient=!ambient;break;
         case Trails:trails=!trails;break;
-        case Help:menu=old==3?0:3;break;
+        case Help:helpIndex=0;menu=old==3?0:3;break;
+        case HelpTopic:helpIndex=i;menu=3;break;
+        case Story:story();break;
         case Follow:enter(i);break;
         case Create:beginObserver();break;
         case MapView:toggleMap();break;
@@ -421,6 +429,34 @@ struct App: Connections {
     }
     HANDLE libraryProcess=nullptr;
     filesystem::path session;
+    int helpIndex=0;
+    void story(){
+        if(latest.point<0){
+            MessageBox(hwnd,L"Apply a reading in the F6 library first.",L"Story",MB_ICONINFORMATION);return;
+        }
+        using namespace winrt::Windows::Data::Json;
+        JsonObject data;
+        auto field=[&](const wchar_t* key,const S& value){data.SetNamedValue(key,JsonValue::CreateStringValue(value));};
+        int axis=s.axis(world);
+        S owner;
+        if(world.terms.contains(s.focus))owner=world.terms.at(s.focus).source;
+        else if(world.dimension(s.focus)>=0)owner=world.aiAxes.at(node(s.focus).name).first;
+        else if(axis>=100&&world.aiAxes.contains(world.dimensions[axis]))owner=world.aiAxes.at(world.dimensions[axis]).first;
+        else if(world.aiViews.contains(world.obs[s.view].name))owner=world.aiViews.at(world.obs[s.view].name);
+        field(L"collection",owner);
+        field(L"observer",world.obs[s.view].name);
+        field(L"point",s.focus==world.id(L"You")?L"You":world.title(s.focus));
+        field(L"axis",axis>=0?world.dimensions[axis]:L"");
+        wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
+        auto helper=filesystem::path(exe).parent_path()/L"story.py";
+        auto dataPath=personal.parent_path()/(L"story-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
+        ofstream out(dataPath,ios::binary);out<<winrt::to_string(data.Stringify());out.close();
+        S args=L"\""+helper.wstring()+L"\" \""+dataPath.wstring()+L"\"";
+        if(!out||INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),nullptr,SW_SHOWNORMAL))<=32){
+            error_code ec;filesystem::remove(dataPath,ec);
+            MessageBox(hwnd,L"Could not launch Story. Check pythonw.exe and write access.",L"Story",MB_ICONWARNING);
+        }
+    }
     void library(){
         if(libraryProcess||personal.empty())return;
         wchar_t exe[32768]{};
@@ -497,6 +533,16 @@ struct App: Connections {
             if(!repeat)replayControl(k==VK_ESCAPE?EndReplay:k==VK_RETURN?StayHere:k==VK_SPACE?PauseReplay:Close);
             return;
         }
+        if(menu==3){
+            int count=int(size(guide));
+            if(k==VK_UP||k==VK_PRIOR)helpIndex=(helpIndex+count-1)%count;
+            if(k==VK_DOWN||k==VK_NEXT||k==VK_TAB)helpIndex=(helpIndex+1)%count;
+            if(k==VK_HOME)helpIndex=0;
+            if(k==VK_END)helpIndex=count-1;
+            if(k==VK_ESCAPE||k==VK_RETURN||k==VK_F1||k=='V'||k==VK_OEM_2)menu=0;
+            return;
+        }
+        if(!menu&&ctrl&&k=='S'){if(!repeat)story();return;}
         if(!menu&&k==VK_F10){if(!repeat&&!journeys.recording())browse();return;}
         if(!menu&&ctrl&&k=='R'){if(!repeat)record();return;}
         if(menu==9){
@@ -641,12 +687,11 @@ struct App: Connections {
         }
         if(k=='G'||k==VK_F11){if(!repeat)fullscreen();return;}
         if(k==VK_F1||k=='V'||k==VK_OEM_2){
-            if(!repeat)openMenu(3);
+            if(!repeat){helpIndex=0;openMenu(3);}
             return;
         }
         if(menu){
             if(k==VK_ESCAPE){menu=0;return;}
-            if(menu==3){if(k==VK_RETURN)menu=0;return;}
             if(k==VK_UP||k==VK_DOWN||k==VK_TAB){
                 rowIndex=(rowIndex+rowCount()+(k==VK_UP?-1:1))%rowCount();
             }else if(k==VK_RETURN&&!repeat){
@@ -1207,9 +1252,26 @@ struct App: Connections {
         float y=54;
         if(menu==3){
             box({0,0,W,H},0x020509,0,.65f);
-            x=W/2-240;y=H/2-268;
-            box({x,y,x+480,y+536},card,14);outline({x,y,x+480,y+536},edge,14);
-            label(L"Explore a perspective",{x+25,y+10,x+420,y+58},22,white,true);
+            x=W/2-386;y=H/2-268;
+            box({x,y,x+772,y+536},card,14);outline({x,y,x+772,y+536},edge,14);
+            label(L"FIELD GUIDE",{x+24,y+8,x+180,y+48},13,sky,true);
+            for(int i=0;i<int(size(guide));i++){
+                float top=y+50+36*i;
+                button({x+12,top,x+200,top+32},guide[i].title,HelpTopic,i==helpIndex,i);
+            }
+            button({x+12,y+483,x+200,y+521},L"Close    Esc",Close);
+            line({x+212,y+16},{x+212,y+520},edge);
+            x+=212;
+            auto& topic=guide[helpIndex];
+            label(topic.title,{x+25,y+8,x+535,y+58},23,white,true);
+            if(helpIndex){
+                label(topic.purpose,{x+25,y+74,x+535,y+193},17,white,false,false,true);
+                label(L"HOW TO USE IT",{x+25,y+199,x+535,y+229},13,sky,true);
+                label(topic.controls,{x+25,y+234,x+535,y+365},16,white,false,false,true);
+                label(L"TRY THIS",{x+25,y+374,x+535,y+404},13,gold,true);
+                label(topic.tryIt,{x+25,y+409,x+535,y+520},16,white,false,false,true);
+                return;
+            }
             const wchar_t* lines[]={
                 L"←  →     Select a point      Enter   Visit immediately",
                 L"↑  ↓   Approach / zoom out    Ctrl+G   Toggle original links",
@@ -1228,9 +1290,9 @@ struct App: Connections {
                 L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
                 L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close",
                 L"Ctrl+Space   Background motion     Ctrl+D   Generated / art",
-                L"Ctrl+R   Record / stop     F10   Journeys     H   Hide panels"};
-            for(auto t:lines){y+=23;label(t,{x+25,y+32,x+465,y+60},14,dim);}
-            button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
+                L"Ctrl+R   Record / stop     F10   Journeys     H   Hide panels",
+                L"Ctrl+S   Story     ↑ ↓   Browse help     Esc   Close"};
+            for(auto t:lines){y+=23;label(t,{x+25,y+32,x+535,y+60},14,dim);}
             return;
         }
         int count=rowCount();
@@ -1283,13 +1345,20 @@ struct App: Connections {
         check(filesystem::create_directory(dir));
         auto original=personal;personal=dir/L"test.jsonl";
         home();draw();
+        key(VK_F1);
+        for(int i=0;i<int(size(guide));i++){check(menu==3&&helpIndex==i);draw();key(VK_DOWN);}
+        key(VK_ESCAPE);draw();
         int root=s.focus;
         if(latest.point>=0){
             check(s.sourceOnly&&s.inside&&s.view==0&&history.empty());
             auto points=s.neighbors(world);
             check(find(points.begin(),points.end(),destination)!=points.end());
-            for(int i:points)check(i>=world.originalCount);
-            for(auto& h:hits)if(h.action==NodeHit)check(h.index>=world.originalCount);
+            int ai=world.id(L"AI");
+            check(find(points.begin(),points.end(),ai)!=points.end());
+            State other=s;other.arrive(ai);
+            auto peers=other.neighbors(world);check(find(peers.begin(),peers.end(),root)!=peers.end());
+            for(int i:points)check(i>=world.originalCount||i==ai);
+            for(auto& h:hits)if(h.action==NodeHit)check(h.index>=world.originalCount||h.index==ai);
             key('G',false,true);check(!s.sourceOnly);key('G',false,true);
         }
         // A retreat and immediate reversal over a live point must stay local.
@@ -1401,6 +1470,8 @@ struct App: Connections {
             button({325,13,458,47},world.observerTitle(s.view)+L"    ▾",ObserverA);
             button({468,13,558,47},L"Compare",Compare,s.compare);
             if(s.compare)button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
+            if(W>=1030||(!s.compare&&W>=890))button({W-326,13,W-256,47},L"Story",Story);
+            else button({15,t-39,87,t-7},L"Story",Story);
             button({W-249,13,W-142,47},L"Bookmarks",Save,menu==4);
             button({W-134,13,W-84,47},L"Hide",Hide);
             button({W-76,13,W-16,47},L"Help",Help);
@@ -1481,7 +1552,8 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
 }catch(...){PostQuitMessage(2);return 0;}
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
-    bool verifyBook=S(args)==L"--check-library";
+    bool tours=S(args)==L"--compose-tours"||S(args)==L"--check-tours";
+    bool verifyBook=tours||S(args)==L"--check-library";
     bool render=verifyBook||S(args)==L"--render-test";
     bool testing=render||S(args)==L"--test"||S(args)==L"--test-analysis";
     try{
@@ -1532,6 +1604,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.beginName();app.character(L'M');app.character(L'a');app.character(L'y');app.character(L'a');
             app.saveName(temp);
             check(app.world.title(app.s.focus)==L"Maya"&&app.world.observerTitle(0)==L"Maya");
+            check(app.world.title(app.world.id(L"AI"))==L"The Intelligence");
             check(app.world.id(L"William")==app.s.focus&&analysis::observer(app.world,L"William")==0);
             check(S(analysis::catalog(app.world).Stringify().c_str()).find(L"Maya")==S::npos);
             app.world.explorer=L"You";check(app.readName(temp)&&app.world.explorer==L"Maya");
@@ -1654,6 +1727,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
                 app.file=dir/L"views.txt";app.bookmarks(false);
             }
         }
+        if(tours){
+            check(!app.personal.empty());
+            composeTours(app.world,app.personal.parent_path(),S(args)==L"--check-tours");
+            if(S(args)==L"--compose-tours")return 0;
+        }
         WNDCLASS wc{};wc.style=CS_DBLCLKS;wc.hInstance=instance;wc.lpfnWndProc=windowProc;
         wc.hIcon=LoadIcon(instance,MAKEINTRESOURCE(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"JourneyInPerspectives";
@@ -1667,6 +1745,21 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.init(app.hwnd);
         app.art.load(app.device.Get(),filesystem::path(path).parent_path()/L"art",app.world);
         if(!app.personal.empty())app.art.loadPhoto(app.device.Get(),app.personal.parent_path()/L"original.jpg");
+        if(tours){
+            app.verifyPixels=true;app.blendChanges=false;
+            app.journeys.list(app.personal.parent_path()/L"Journeys",app.world);
+            for(auto& file:app.journeys.files){
+                if(file.stem().wstring().find(L" - ")==S::npos)continue;
+                app.journeys.open(file,app.world);
+                Moment m;
+                while(!app.journeys.ended()){
+                    app.journeys.advance(3200,m);
+                    app.showMoment(m);app.draw();
+                }
+                app.journeys.in.close();
+            }
+            return 0;
+        }
         if(verifyBook){
             app.blendChanges=false;
             check(app.latest.point>=0);
@@ -1739,6 +1832,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(S(args)==L"--connections"){app.openReading(app.latest);app.openConnections();}
         if(askName)app.beginName();
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
+        if(!askName&&S(args)==L"--journeys")app.browse();
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
         return int(msg.wParam);

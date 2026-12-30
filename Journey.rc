@@ -6,7 +6,7 @@ STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTE
 CAPTION "Recorded journeys"
 FONT 10, "Segoe UI"
 BEGIN
-    LTEXT "Recorded on                           Duration       Destination",1002,10,10,360,16
+    LTEXT "Journey or recording date              Duration       Destination",1002,10,10,360,16
     LISTBOX 1001,10,28,360,158,LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP | WS_BORDER
     PUSHBUTTON "Start recording",1003,10,195,95,21
     DEFPUSHBUTTON "Replay",IDOK,218,195,75,21
