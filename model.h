@@ -58,7 +58,14 @@ struct V {
     }
 };
 struct Node {S name,note,inside; int group; Channels c; vector<int> links; int art=-1;};
-struct Observer {S name; Channels gain; V tint{1,1,1}; float turn=0; vector<int> subjects,emphasis;};
+struct Observer {S name; Channels gain; V tint{1,1,1}; float turn=0; vector<int> subjects,emphasis;
+    // The original key stays stable for saved journeys and descendant observers.
+    int customBase=-1;
+    bool removed=false;
+    S caption;
+    const S& display()const{return caption.empty()?name:caption;}
+    bool editable()const{return customBase>=0&&!removed;}
+};
 struct CheckFailure:runtime_error{
     unsigned line;
     explicit CheckFailure(unsigned n):runtime_error("Invalid universe or failed check"),line(n){}
@@ -106,7 +113,7 @@ struct World {
         if(nodes[i].name==L"AI")return L"The Intelligence";
         return terms.contains(i)?terms.at(i).word:nodes[i].name;
     }
-    S observerTitle(int i)const{return obs[i].name==L"You"?explorer:obs[i].name;}
+    S observerTitle(int i)const{return obs[i].name==L"You"?explorer:obs[i].display();}
     int dimension(int i)const{
         auto it=aiAxes.find(nodes[i].name);
         return it==aiAxes.end()?-1:it->second.second;
@@ -163,6 +170,7 @@ struct World {
     void addObserver(S name,int parent,vector<int> subjects,const vector<int>& emphasis={}){
         check(!name.empty()&&(!subjects.empty()||!emphasis.empty()));
         auto o=obs.at(parent);
+        o.customBase=-1;o.caption.clear();o.removed=false;
         o.name=name;o.subjects=subjects;
         o.emphasis=emphasis;
         V color{};

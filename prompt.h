@@ -20,8 +20,8 @@ inline S spacePrompt(const World& w,const State& s,const S& collection,bool allT
           L"Begin at the focus and speak through the selected observer. Contrast a second observer and name the axes driving the disagreement. "
           L"Offer three paths I could take, including one surprising link. Let me change the lens, follow a word, adjust a weight, or invent a new axis in plain language. "
           L"Keep track of my changes and distinguish interpretations from supplied data. Do not invent quotations.\n\n"
-          L"FOCUS  "<<name(s.focus)<<L" | observer "<<w.obs[s.view].name;
-    if(s.compare)out<<L" | compare with "<<w.obs[s.second].name;
+          L"FOCUS  "<<name(s.focus)<<L" | observer "<<w.obs[s.view].display();
+    if(s.compare)out<<L" | compare with "<<w.obs[s.second].display();
     if(!collection.empty())out<<L" | selected collection "<<collection;
     if(s.axis(w)>=0)out<<L" | attention "<<w.dimensions[s.axis(w)];
     out<<L" | simulated time "<<s.time<<L"\nGROUP WEIGHTS";
@@ -40,13 +40,14 @@ inline S spacePrompt(const World& w,const State& s,const S& collection,bool allT
     out<<L"OBSERVER GAINS AND SUBJECTS\n";
     for(int i=0;i<int(w.obs.size());i++){
         auto& o=w.obs[i];
-        out<<o.name;
+        if(o.removed)continue;
+        out<<o.display();
         if(w.viewParents.contains(o.name))out<<L" from "<<w.viewParents.at(o.name);
         for(int id:o.subjects)out<<L" | "<<name(id);
         out<<L"\n";
         row(o.gain);
         if(i==s.view||(s.compare&&i==s.second)){
-            out<<L"Live focus values including time and pivots for "<<o.name<<L"\n";
+            out<<L"Live focus values including time and pivots for "<<o.display()<<L"\n";
             row(s.live(w,s.focus,i));
         }
     }

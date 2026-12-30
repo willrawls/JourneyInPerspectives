@@ -15,6 +15,7 @@ foreach($task in @('','desktop')){
  try{
   if(!(Test-Path $start) -or ((Test-Path $desktop) -ne ($task -eq 'desktop'))){throw 'shortcut mismatch'}
   if((New-Object -ComObject WScript.Shell).CreateShortcut($start).TargetPath -ne "$folder\JourneyInPerspectives.exe"){throw 'wrong target'}
+  if(!(Test-Path "$folder\Controls.html")){throw 'controls table missing'}
   if((Get-ChildItem "$folder\art" -Filter '*.png').Count -ne 10){throw 'art missing'}
   Invoke-CheckedProcess "$folder\JourneyInPerspectives.exe" '--test'
   Invoke-CheckedProcess "$folder\JourneySupport.exe" '--self-test'

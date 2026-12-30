@@ -117,6 +117,7 @@ struct TourPlanner {
     }
     TourPlanner(const World& world,const S& owner):w(world){
         for(int i=1;i<int(w.obs.size());i++){
+            if(w.obs[i].removed)continue;
             auto it=w.aiViews.find(w.obs[i].name);
             if(it==w.aiViews.end()||it->second==owner)views.push_back(i);
         }
@@ -229,7 +230,7 @@ inline void generateTours(const World& w,const filesystem::path& dir,const S& ow
     };
     for(int n=0;n<count;n++){
         auto [view,route]=planner.plan();
-        S title=safe(w.obs[view].name)+L" - "+safe(w.title(route.front()))+L" to "+safe(w.title(route.back()));
+        S title=safe(w.obs[view].display())+L" - "+safe(w.title(route.front()))+L" to "+safe(w.title(route.back()));
         auto dest=dir/(L"Tour "+to_wstring(planner.serial+1)+L" - "+title+L".jip");
         check(!filesystem::exists(dest));
         writeTour(w,dir,dest,view,route,planner.serial+1);

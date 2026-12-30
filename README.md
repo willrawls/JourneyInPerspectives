@@ -8,7 +8,7 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Leave the masked API key field blank to keep your existing settings. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.2.1` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.3.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 
@@ -123,7 +123,7 @@ Dimension links come from explicit analysis relationships. Perspective pairs sho
 
 ## Inside a point
 
-With an applied reading, launch and **Home** put you inside your own point facing the selected reading, using your perspective. The opening view keeps source terms and dimensions and hides the original demonstration neighbors. **Ctrl+G** toggles the original links. **F7** enters the reading with its own observer. Without an applied reading, the app opens on the original map. **M** switches between map and room. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
+With an applied reading, launch and **Home** put you inside your own point facing the selected reading, using your perspective. The opening view keeps source terms and dimensions and hides the original demonstration neighbors. **Ctrl+G** toggles the original links. **F7** enters the reading with its own observer. Without an applied reading, the app opens on the original map. **M** switches between map and room. Look around with **I J K L** or drag with either mouse button. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
@@ -147,6 +147,12 @@ In the original demo, press **M**, then **C**. Choose Atlas with **O** and Echo 
 New profiles inherit the primary observer’s weights and visual settings. Selected axes get full weight. Other axes retain 45% of the inherited weight plus any contribution from selected subjects. They are stored locally in `%LOCALAPPDATA%\JourneyInPerspectives\observers.jsonl`. Names in that file refer to existing nodes and observers. Keep the base profile before its descendants. The editor adds profiles without modifying the shared graph.
 
 Outside a source neighborhood, the featured destination must be a visible outgoing neighbor. A directly linked subject has priority, followed by a neighbor leading toward one of the observer’s subjects, then affinity across active dimensions. The current painting continues around the room if there are no eligible neighbors.
+
+## Edit or delete a perspective
+
+Open **O** or **P** and scroll or press **End** to find custom perspectives. Click **Edit** or highlight a row and press **F2**. The editor restores the original base and the current name, axes and subjects. Press **Ctrl+A** to replace the name. Click selected items to remove them. Use **Previous** and **Next** for longer lists. Enter saves changes in the same observer slot. Clearing the name and pressing Enter discards edits.
+
+Click **Delete** or press the Delete key in the chooser and confirm. Built-in and source-generated observers are protected. Deleted profiles disappear from the chooser and future generated journeys. Original keys, names and revision history remain in the library and can travel in shared packages so recordings and dependent perspectives still resolve. Review package text before sharing.
 
 ## Build and run
 
@@ -205,6 +211,8 @@ For a second build while the main window is open, run `cmd.exe /d /c build.cmd p
 
 ## Keyboard navigation
 
+[Complete printable mouse and keyboard table](Controls.html). In Journey press **F1**, then **F12** to open it locally.
+
 Plain keys move and change the view. Shift with navigation keys controls the camera. Ctrl opens tools and manages files. Existing function keys remain available.
 
 | Task | Shortcuts |
@@ -247,7 +255,7 @@ Press **V** for the shortcut guide on laptops. Select a point with Left or Right
 | --- | --- |
 | Click, then click again or press Enter | Inspect, then enter a point |
 | Left and right arrows | Select nearby points, including ones outside the viewport |
-| Right drag and scroll wheel | Rotate, zoom or travel through a point |
+| Left or right drag and scroll wheel | Rotate, zoom or travel through a point |
 | W / S, A / D, Q / E | Move forward / back, left / right, down / up |
 | R, Backspace, Home | Recenter, go back, start over |
 | Tab or click a space title | Switch the active coordinate frame |

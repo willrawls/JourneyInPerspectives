@@ -12,7 +12,7 @@ inline JsonObject catalog(const World& w){
     JsonArray points,dimensions,observers;
     for(auto& n:w.nodes)if(!w.terms.contains(w.id(n.name)))points.Append(JsonValue::CreateStringValue(n.name));
     for(auto& d:w.dimensions)dimensions.Append(JsonValue::CreateStringValue(d));
-    for(auto& o:w.obs)observers.Append(JsonValue::CreateStringValue(o.name));
+    for(auto& o:w.obs)if(!o.removed)observers.Append(JsonValue::CreateStringValue(o.display()));
     JsonObject links,subjects;
     auto names=[&](const vector<int>& ids){
         JsonArray result;
@@ -20,7 +20,7 @@ inline JsonObject catalog(const World& w){
         return result;
     };
     for(auto& n:w.nodes)if(!w.terms.contains(w.id(n.name)))links.SetNamedValue(n.name,names(n.links));
-    for(auto& o:w.obs)subjects.SetNamedValue(o.name,names(o.subjects));
+    for(auto& o:w.obs)if(!o.removed)subjects.SetNamedValue(o.display(),names(o.subjects));
     j.SetNamedValue(L"connections",links);
     j.SetNamedValue(L"observerSubjects",subjects);
     j.SetNamedValue(L"points",points);
@@ -161,7 +161,10 @@ inline Entry apply(World& w,const JsonObject& record){
         auto v=value.GetObject();
         S name=v.GetNamedString(L"name").c_str();
         check(!name.empty()&&seen.insert(name).second);
-        int base=observer(w,v.GetNamedString(L"base").c_str());
+        S parentTitle=v.GetNamedString(L"base").c_str();
+        int base=observer(w,parentTitle);
+        for(int i=0;i<int(w.obs.size());i++)
+            if(!w.obs[i].removed&&w.obs[i].display()==parentTitle){base=i;break;}
         check(base>=0);
         w.viewParents[name]=w.obs[base].name;
         vector<int> subjects;

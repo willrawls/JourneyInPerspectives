@@ -84,11 +84,19 @@ def public_rows(rows, manual, evidence, home=None):
                                explorerKey="You",observations=items))
             continue
         if "analysis" not in row and "terms" not in row:
+            if "updateObserver" in row and row.get("deleted") is True:
+                result.append(dict(updateObserver=clean(row["updateObserver"]),deleted=True))
+                continue
             axes=row.get("axes",[])
             require(isinstance(axes,list) and len(axes)<=2048 and len(row["subjects"])<=2048)
             require(axes or row["subjects"])
-            observer=dict(name=clean(row["name"]),base=clean(row["base"]),
-                          subjects=[clean(t,160) for t in row["subjects"]])
+            observer=dict(subjects=[clean(t,160) for t in row["subjects"]])
+            if "updateObserver" in row:
+                observer["updateObserver"]=clean(row["updateObserver"])
+            else:
+                observer.update(name=clean(row["name"]),base=clean(row["base"]))
+            if "display" in row:
+                observer["display"]=clean(row["display"])
             if axes:
                 observer["axes"]=[clean(t,160) for t in axes]
             result.append(observer)

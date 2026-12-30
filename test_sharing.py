@@ -103,6 +103,14 @@ class SharingTests(unittest.TestCase):
         (self.home/"explorer.txt").write_text("Personal profile",encoding="utf-8")
         (self.home/"analysis-settings.json").write_text("Private setting",encoding="utf-8")
 
+    def test_observer_edits_keep_recording_order(self):
+        rows=[dict(name="Test",base="Echo",subjects=["Light"]),
+              dict(updateObserver="Test",display="Lumen",subjects=["Paper"],axes=["Depth"]),
+              dict(updateObserver="Test",deleted=True)]
+        self.assertEqual(sharing.public_rows(rows,[],False),rows)
+        with self.assertRaises(ValueError):
+            sharing.public_rows([dict(updateObserver="Test",display="Unsafe",subjects=[])],[],False)
+
     def test_axis_only_perspective_survives_export(self):
         row=dict(name="Lumen",base="Echo",subjects=[],axes=["Light","Field","Hue","Depth","Scale"])
         self.assertEqual(sharing.public_rows([row],[],False),[row])
