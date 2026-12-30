@@ -305,6 +305,31 @@ struct App: Cruise {
     }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(k==VK_F9&&menu!=5){
+            if(!repeat){
+                menu=menu==8?0:8;
+                axisCursor=lastAxis>=0?lastAxis:bankStart;
+            }
+            return;
+        }
+        if(menu==8){
+            int step=rows()*columns();
+            if(k==VK_ESCAPE)menu=0;
+            if(k==VK_UP)--axisCursor;
+            if(k==VK_DOWN)++axisCursor;
+            if(k==VK_LEFT)axisCursor-=columnStride(world.count());
+            if(k==VK_RIGHT)axisCursor+=columnStride(world.count());
+            if(k==VK_PRIOR)axisCursor-=step;
+            if(k==VK_NEXT)axisCursor+=step;
+            if(k==VK_HOME)axisCursor=0;
+            if(k==VK_END)axisCursor=world.count()-1;
+            axisCursor=clamp(axisCursor,0,world.count()-1);
+            if(k==VK_RETURN&&!repeat){
+                bankStart=axisCursor<100?axisCursor/16*16:100+(axisCursor-100)/16*16;
+                lastAxis=axisCursor;cruising=true;clean=false;menu=0;
+            }
+            return;
+        }
         if(k==VK_F8&&menu!=5&&!repeat){
             if(menu==7){menu=0;return;}
             if(world.readings.empty()){library();return;}
@@ -635,7 +660,10 @@ struct App: Cruise {
                 box(boxR,0x081222,12,.92f);label(msg,boxR,12,tint,true,true);
             }
         }
-        if(!clean&&!flight.active()&&(!s.inside||w>550))compass(r);
+        if(!clean&&!flight.active()){
+            if(cruising)axisWheel(world,s,selected,view,r);
+            else if(!s.inside||w>550)compass(r);
+        }
         label(world.obs[view].name+L"   /   "+groups[s.frame],{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
         rt->PopAxisAlignedClip();
     }
@@ -646,7 +674,10 @@ struct App: Cruise {
         if(flight.active())return;
         float w=r.right-r.left;
         vector<R> used;
-        if(!clean&&w>550)used.push_back({r.left,r.bottom-154,r.left+212,r.bottom});
+        if(!clean&&cruising){
+            bool compact=w<610||r.bottom-r.top<485;
+            used.push_back({r.left,r.bottom-(compact?174:238),r.left+(compact?170:392),r.bottom});
+        }else if(!clean&&w>550)used.push_back({r.left,r.bottom-154,r.left+212,r.bottom});
         float top=r.top+39;
         R cardRect{};
         if(detail){
@@ -814,6 +845,7 @@ struct App: Cruise {
     }
     void popup(){
         if(!menu)return;
+        if(menu==8){directory(world,s,selected);return;}
         if(menu==7){readingCard();return;}
         if(menu==5){editor(world,s.view);return;}
         float x=menu==1?325:menu==2?568:W-314;
@@ -839,7 +871,7 @@ struct App: Cruise {
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
                 L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
                 L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
-                L"F8   Reading cards     F1   Help      Esc   Close or cancel"};
+                L"F8   Reading cards    F9   All axes    F1   Help    Esc   Close"};
             for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
@@ -1075,6 +1107,19 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             custom=app.world;app.loadObservers(custom,temp);filesystem::remove(temp);
             check(custom.dimensions==expanded.dimensions&&custom.obs.back().gain==expanded.obs.back().gain);
             State probe;
+            auto values=probe.live(custom,firstImported,0);
+            check(values.size()==104&&values!=probe.live(custom,firstImported,1));
+            check(values!=probe.live(custom,0,0));
+            probe.time=.3f;check(values!=probe.live(custom,firstImported,0));probe.time=0;
+            float angle=app.viewAngle(probe,2);probe.yaw+=.4f;
+            check(fabsf(angle-app.viewAngle(probe,2))>1);probe.yaw-=.4f;
+            auto picks=probe.prominent(values,11);
+            check(picks.size()==9&&find(picks.begin(),picks.end(),11)!=picks.end());
+            auto hidden=probe;hidden.weight[2]=0;
+            check(hidden.live(custom,firstImported,0)[100]==0&&hidden.prominent(values,-1).size()==5);
+            V sum;
+            for(int k=0;k<custom.count();k++)sum=sum+World::basis(k,probe.page())*values[k];
+            check((sum-custom.project(firstImported,0,probe.page(),probe.weight,0,{})).length()<.00001f);
             auto original=probe.point(custom,firstImported,10,0);
             app.pivot(probe,100,.4f);check((probe.point(custom,firstImported,10,0)-original).length()>.001f);
             app.pivot(probe,100,-.4f);check(probe.pivots.empty());
@@ -1164,6 +1209,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.key(VK_F7);
             check(app.s.focus==app.latest.point&&app.s.view==app.latest.view&&app.cruising);
             app.draw();
+            app.key(VK_F9);check(app.menu==8);app.draw();
+            app.key(VK_END);app.draw();app.key(VK_RETURN);
+            check(app.lastAxis==app.world.count()-1&&app.nextBank(app.world.count())==app.world.count());
             app.key(VK_F8);check(app.menu==7);
             for(auto& r:app.world.readings){
                 check(!r.body.empty());app.draw();app.key(VK_RIGHT);
@@ -1195,7 +1243,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
         if(S(args)==L"--sketch")app.key(VK_F2);
         if(S(args)==L"--library")app.key(VK_F6);
-        if(S(args)==L"--latest")app.openReading(app.latest);
+        if(S(args)==L"--latest"||S(args)==L"--latest --play"){
+            app.openReading(app.latest);
+            app.playing=S(args)==L"--latest --play"&&app.latest.point>=0;
+        }
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}

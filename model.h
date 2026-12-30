@@ -151,8 +151,7 @@ struct World {
         int offset=axis<100?(axis/5-page+20)%20:axis/5-page+20;
         return unit[axis%5].rotate(offset*1.37f,offset*.81f);
     }
-    V project(int i,int view,int page,const Weights& w,float t,const map<int,float>& pivots) const {
-        V sum;
+    Channels coordinates(int i,int view,int page,const Weights& w,float t,const map<int,float>& pivots) const {
         Channels values(count());
         for(int k=0;k<count();k++){
             if(w[group(k)]==0) continue;
@@ -170,6 +169,11 @@ struct World {
             values[k]=a*c-b*sn;
             values[j]=a*sn+b*c;
         }
+        return values;
+    }
+    V project(int i,int view,int page,const Weights& w,float t,const map<int,float>& pivots) const {
+        auto values=coordinates(i,view,page,w,t,pivots);
+        V sum;
         for(int k=0;k<count();++k){
             sum=sum+basis(k,page)*values[k];
         }
@@ -185,6 +189,27 @@ struct State {
     float time=0,yaw=.55f,pitch=.31f,zoom=1;
     map<int,float> pivots;
     V eye;
+    Channels live(const World& world,int selected,int observer)const{
+        return world.coordinates(selected,observer,page(),weight,time,pivots);
+    }
+    vector<int> prominent(const Channels& values,int active)const{
+        vector<int> result;
+        // Rank the original and source dimensions separately so the active
+        // projection page cannot crowd out a book's subtler distinctions.
+        for(int first:{0,100}){
+            vector<int> candidates;
+            int end=first?int(values.size()):100;
+            for(int k=first;k<end;++k)if(weight[World::group(k)])candidates.push_back(k);
+            stable_sort(candidates.begin(),candidates.end(),[&](int a,int b){
+                if(a==active||b==active)return a==active&&a!=b;
+                return fabsf(values[a])>fabsf(values[b]);
+            });
+            if(candidates.size()>(first?8u:5u))candidates.resize(first?8:5);
+            sort(candidates.begin(),candidates.end());
+            result.insert(result.end(),candidates.begin(),candidates.end());
+        }
+        return result;
+    }
     bool visible(const World& world,int i)const{return weight[world.nodes[i].group]>0;}
     void setWeight(const World& world,int g,float value){
         auto next=weight;
