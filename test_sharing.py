@@ -11,16 +11,29 @@ import story
 class PackageLayoutTests(unittest.TestCase):
     def test_two_rows_stay_visible_during_resize(self):
         import tkinter as tk
+        import time
         from unittest.mock import patch
 
         def inspect(win):
             try:
                 buttons = win.children["actions"].winfo_children()
                 self.assertEqual(len(buttons), count)
+                win.update()
                 widths = []
                 for size in ("610x420", "1060x640", "750x555", "610x420"):
                     win.geometry(size)
-                    win.update()
+                    # Windows delivers resize events asynchronously on first show.
+                    target = tuple(map(int, size.split("x")))
+                    expected = tuple(max(v, floor) for v, floor in zip(target, win.minsize()))
+                    deadline = time.monotonic() + 2
+                    while True:
+                        win.update()
+                        if (win.winfo_width(), win.winfo_height()) == expected:
+                            break
+                        if time.monotonic() > deadline:
+                            self.fail(f"Dialog did not settle at {expected}, got {win.winfo_geometry()}")
+                        win.after(10)
+                    win.update_idletasks()
                     self.assertEqual(len({b.winfo_y() for b in buttons}), 2)
                     widths.append(buttons[0].winfo_width())
                     for b in buttons:
