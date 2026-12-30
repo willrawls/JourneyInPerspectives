@@ -8,6 +8,42 @@ import sharing
 import story
 
 
+class PackageLayoutTests(unittest.TestCase):
+    def test_two_rows_stay_visible_during_resize(self):
+        import tkinter as tk
+        from unittest.mock import patch
+
+        def inspect(win):
+            try:
+                buttons = win.children["actions"].winfo_children()
+                self.assertEqual(len(buttons), count)
+                widths = []
+                for size in ("610x420", "1060x640", "750x555", "610x420"):
+                    win.geometry(size)
+                    win.update()
+                    self.assertEqual(len({b.winfo_y() for b in buttons}), 2)
+                    widths.append(buttons[0].winfo_width())
+                    for b in buttons:
+                        self.assertTrue(b.winfo_ismapped())
+                        self.assertGreaterEqual(b.winfo_width(), b.winfo_reqwidth())
+                        self.assertGreaterEqual(b.winfo_height(), b.winfo_reqheight())
+                        for axis in ("x", "y"):
+                            offset = getattr(b, "winfo_root"+axis)() - getattr(win, "winfo_root"+axis)()
+                            extent = "winfo_width" if axis == "x" else "winfo_height"
+                            self.assertGreaterEqual(offset, 0)
+                            self.assertLessEqual(offset + getattr(b, extent)(), getattr(win, extent)())
+                self.assertGreater(widths[1], widths[0])
+                self.assertEqual(widths[-1], widths[0])
+            finally:
+                win.destroy()
+
+        with TemporaryDirectory() as tmp, patch.dict("os.environ", LOCALAPPDATA=tmp), patch.object(tk.Tk, "mainloop", inspect):
+            for mode, count in [("export", 6), ("import", 4)]:
+                session = Path(tmp)/"session.json"
+                session.write_text('{"observations":[]}', encoding="utf-8")
+                sharing.main(mode, session)
+
+
 class SharingTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()

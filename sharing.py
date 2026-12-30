@@ -333,12 +333,17 @@ def main(mode,session):
     win.title("Export a Journey package" if mode=="export" else "Import and open libraries")
     win.attributes("-topmost",True)
     win.geometry("750x555")
-    win.minsize(610,420)
     def failure(kind,exc,tb):
         messagebox.showerror("Sharing",str(exc) if isinstance(exc,(ValueError,OSError)) else
             "Could not read the package or library. Check the format and try again.",parent=win)
     win.report_callback_exception=failure
-    body=ttk.Frame(win,padding=18)
+    # Reserve both action rows before packing the flexible content.
+    actions=ttk.Frame(win,name="actions",padding=(14,0,14,12))
+    actions.pack(side="bottom",fill="x")
+    columns=3 if mode=="export" else 2
+    for column in range(columns):
+        actions.columnconfigure(column,weight=1,uniform="buttons")
+    body=ttk.Frame(win,padding=(18,18,18,0))
     body.pack(fill="both",expand=True)
     def label(text,title=False):
         ttk.Label(body,text=text,wraplength=675,font=("Segoe UI",15 if title else 10)).pack(anchor="w",pady=(0,8))
@@ -353,7 +358,9 @@ def main(mode,session):
         bar.pack(side="right",fill="y")
         return items
     def button(text,action):
-        ttk.Button(actions,text=text,command=action).pack(side="left",padx=4)
+        row,column=divmod(len(actions.winfo_children()),columns)
+        ttk.Button(actions,text=text,command=action).grid(
+            row=row,column=column,sticky="ew",padx=4,pady=4)
     if mode=="export":
         label("Export a readable JSON copy",True)
         label("All linked node sets, dimensions and perspectives travel together to keep replay IDs intact. Click recordings and reports below to include or remove them. Reports can contain names and quoted text.")
@@ -373,8 +380,6 @@ def main(mode,session):
         for p in report_files(home):
             add(p)
         label("Source files, the sketch photo, settings and keys stay on this device. Review names and text before distributing. Nothing is uploaded.")
-        actions=ttk.Frame(body)
-        actions.pack(fill="x")
         def selected(ext):
             return [files[i] for i in items.curselection() if files[i].suffix.lower()==ext]
         def more():
@@ -423,8 +428,6 @@ def main(mode,session):
             items.insert("end",read(f)["name"]+"    ·    "+str(len(list((f.parent/"PDFs").glob("*.pdf"))))+" PDFs")
         if libraries:
             items.select_set(0)
-        actions=ttk.Frame(body)
-        actions.pack(fill="x")
         def open_library(folder):
             subprocess.Popen([str(APP),"--edition="+folder.name])
             win.destroy()
@@ -455,6 +458,8 @@ def main(mode,session):
         button("Open library",current)
         button("Show PDFs",lambda:current(True))
     button("Close",win.destroy)
+    win.update_idletasks()
+    win.minsize(max(610,actions.winfo_reqwidth()),max(420,actions.winfo_reqheight()+260))
     win.bind("<Escape>",lambda e:win.destroy())
     win.mainloop()
 
