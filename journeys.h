@@ -136,7 +136,7 @@ struct Journeys {
     }
     S collection;
     bool earlier=false,canGenerate=true;
-    int requested=0,removeIndex=-1;
+    int requested=0,minutes=3,removeIndex=-1;
     vector<Path> files;
     vector<S> descriptions;
     void list(const Path& dir,const World& w){
@@ -155,8 +155,10 @@ struct Journeys {
             descriptions.push_back(title);
         }
     }
-    static INT_PTR CALLBACK quantity(HWND h,UINT msg,WPARAM wp,LPARAM){
+    static INT_PTR CALLBACK quantity(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_INITDIALOG){
+            SetWindowLongPtr(h,DWLP_USER,lp);
+            SetDlgItemInt(h,1105,3,FALSE);
             SetDlgItemInt(h,1104,4,FALSE);
             SendDlgItemMessage(h,1104,EM_SETSEL,0,-1);
             return TRUE;
@@ -166,8 +168,18 @@ struct Journeys {
         if(LOWORD(wp)!=IDOK)return FALSE;
         BOOL valid=FALSE;
         auto n=GetDlgItemInt(h,1104,&valid,FALSE);
-        if(valid&&n>=1&&n<=32)EndDialog(h,n);
-        else MessageBox(h,L"Enter a number from 1 to 32.",L"Journey count",MB_ICONINFORMATION);
+        if(!valid||n<1||n>32){
+            MessageBox(h,L"Enter a number from 1 to 32.",L"Journey count",MB_ICONINFORMATION);
+            SetFocus(GetDlgItem(h,1104));return TRUE;
+        }
+        auto length=GetDlgItemInt(h,1105,&valid,FALSE);
+        if(!valid||length<1||length>30){
+            MessageBox(h,L"Enter a whole number from 1 to 30.",L"Minutes per journey",MB_ICONINFORMATION);
+            SetFocus(GetDlgItem(h,1105));return TRUE;
+        }
+        auto data=reinterpret_cast<Journeys*>(GetWindowLongPtr(h,DWLP_USER));
+        if(data)data->minutes=int(length);
+        EndDialog(h,n);
         return TRUE;
     }
     static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM wp,LPARAM lp){
@@ -202,7 +214,7 @@ struct Journeys {
         auto& data=*reinterpret_cast<Journeys*>(GetWindowLongPtr(h,DWLP_USER));
         if(LOWORD(wp)==1007){data.earlier=!data.earlier;EndDialog(h,0);return TRUE;}
         if(LOWORD(wp)==1005){
-            auto count=DialogBox(GetModuleHandle(nullptr),MAKEINTRESOURCE(104),h,quantity);
+            auto count=DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(104),h,quantity,LPARAM(&data));
             if(count>0){data.requested=int(count);EndDialog(h,0);}
             return TRUE;
         }

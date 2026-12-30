@@ -1,3 +1,4 @@
+from io import BytesIO
 import json
 import unittest
 from pathlib import Path
@@ -31,6 +32,9 @@ class StoryTests(unittest.TestCase):
             self.assertEqual(data["summary"], "new")
             self.assertEqual(data["dimensions"][0]["connections"][0][2], "follow through")
             self.assertNotIn("private passage", json.dumps(data))
+            self.assertEqual([(e["origin"], e["destination"]) for e in data["crossSourceLinks"]],
+                             [("First", "Second"), ("Second", "First")])
+            self.assertEqual(data["crossSourceLinks"][1]["targetMeaning"], "new")
             self.assertEqual(story.context(home, dict(observer="Atlas"))["collection"], "Second")
 
     def test_folder_save_and_open(self):
@@ -130,6 +134,23 @@ class StoryTests(unittest.TestCase):
             group.append({"source":"Second"})
             self.assertEqual(story.pdf_folder(home,dict(stops=group)),root/"PDFs")
             self.assertEqual(story.pdf_folder(home,dict(collection="../bad")),root/"PDFs")
+
+    def test_half_hour_journey_preserves_evidence_and_prior_findings(self):
+        stops = [dict(name="Practice" if i%2 else "Trust", observer="Atlas",
+                      startMs=i*12000, endMs=(i+1)*12000, support="They followed through.",
+                      linkReason="Practice makes follow-through observable.") for i in range(150)]
+        data = dict(kind="journey", localTitle="Trust over time", stops=stops)
+        def write(key, task, payload, shape, **options):
+            return {name:dict(heading="Follow-through", paragraphs=["What changed?"]) for name in shape}
+        with patch.object(story,"request",side_effect=write) as provider:
+            report = story.journey_report(data,"dummy",{})
+            calls = [call.args[2] for call in provider.call_args_list]
+            self.assertEqual(len(calls),5)
+            self.assertEqual([s for c in calls for group in c["chapters"].values() for s in group],stops)
+            self.assertIn("Follow-through",calls[-1]["priorFindings"])
+            self.assertEqual(len(calls[-1]["overview"]),19)
+            self.assertEqual(len(PdfReader(BytesIO(story.render(report,data))).pages),19)
+            self.assertTrue(report["scenes"][-1]["span"].endswith("30:00"))
 
     def test_whole_journey_preserves_returns_and_observer_switches(self):
         stops = [dict(name=name,observer=voice,startMs=i*1000,endMs=(i+1)*1000)

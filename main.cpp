@@ -133,9 +133,9 @@ struct App: Connections {
     filesystem::path recordingDir()const{
         return journeyFolder(personal.parent_path(),activeCollection);
     }
-    void ensureTours(int extra=0){
+    void ensureTours(int extra=0,int minutes=0){
         if(extra||(!activeCollection.empty()&&collections.contains(activeCollection)))
-            generateTours(world,recordingDir(),activeCollection,extra);
+            generateTours(world,recordingDir(),activeCollection,extra,minutes);
     }
     void recycleJourney(const filesystem::path& targetPath){
         check(targetPath.extension()==L".jip"&&filesystem::is_regular_file(targetPath)&&!filesystem::is_symlink(targetPath));
@@ -187,7 +187,7 @@ struct App: Connections {
                 if(earlier!=journeys.earlier)continue;
                 if(journeys.requested){
                     auto oldPointer=SetCursor(LoadCursor(nullptr,IDC_WAIT));
-                    try{ensureTours(journeys.requested);}
+                    try{ensureTours(journeys.requested,journeys.minutes);}
                     catch(...){MessageBox(hwnd,L"Could not finish generating journeys. Check available disk space.",L"Journeys",MB_ICONWARNING);}
                     SetCursor(oldPointer);
                     continue;
@@ -707,8 +707,29 @@ struct App: Connections {
             int second=state.compare?state.second:-1;
             if(focus!=state.focus||observer!=state.view||partner!=second){
                 finish(ms);
+                int departure=focus;
                 focus=state.focus;observer=state.view;partner=second;
                 stop=reportPoint(focus);
+                if(world.dimension(focus)>=0){
+                    for(auto& r:world.readings)if(r.point==focus&&!r.evidence.empty()){
+                        stop.SetNamedValue(L"support",JsonValue::CreateStringValue(r.evidence.substr(0,600)));
+                        break;
+                    }
+                }
+                if(departure>=0&&departure!=focus){
+                    for(auto [a,b]:{pair{departure,focus},pair{focus,departure}}){
+                        auto reasons=world.axisReasons.find(node(a).name);
+                        if(reasons!=world.axisReasons.end()&&reasons->second.contains(node(b).name)){
+                            S reason=title(a)+L" -> "+title(b)+L"  "+reasons->second.at(node(b).name);
+                            stop.SetNamedValue(L"linkReason",JsonValue::CreateStringValue(reason));
+                            break;
+                        }
+                        if(world.terms.contains(a)&&world.terms.at(a).affinity.contains(world.dimension(b))){
+                            stop.SetNamedValue(L"termAssociation",JsonValue::CreateNumberValue(
+                                world.terms.at(a).affinity.at(world.dimension(b))));
+                        }
+                    }
+                }
                 stop.SetNamedValue(L"startMs",JsonValue::CreateNumberValue(double(ms)));
                 stop.SetNamedValue(L"observer",JsonValue::CreateStringValue(world.obs[observer].display()));
                 if(partner>=0)stop.SetNamedValue(L"comparedWith",JsonValue::CreateStringValue(world.obs[partner].display()));
@@ -800,6 +821,7 @@ struct App: Connections {
         else if(world.dimension(s.focus)>=0)owner=world.aiAxes.at(node(s.focus).name).first;
         else if(axis>=100&&world.aiAxes.contains(world.dimensions[axis]))owner=world.aiAxes.at(world.dimensions[axis]).first;
         else if(world.aiViews.contains(world.obs[s.view].name))owner=world.aiViews.at(world.obs[s.view].name);
+        if(owner.empty()&&collections.contains(activeCollection))owner=activeCollection;
         field(L"collection",owner);
         field(L"observer",world.obs[s.view].display());
         field(L"point",s.focus==world.id(L"You")?L"You":world.title(s.focus));
@@ -1997,6 +2019,7 @@ struct App: Connections {
         check(IsWindowEnabled(GetDlgItem(dlg,1005))&&IsWindowEnabled(GetDlgItem(dlg,1006)));
         HWND countDialog=CreateDialog(GetModuleHandle(nullptr),MAKEINTRESOURCE(104),hwnd,Journeys::quantity);
         check(countDialog&&GetDlgItemInt(countDialog,1104,nullptr,FALSE)==4);
+        check(GetDlgItemInt(countDialog,1105,nullptr,FALSE)==3);
         DestroyWindow(countDialog);
         DestroyWindow(dlg);
         auto stops=recordedReading(journeys.files.front()).GetNamedArray(L"stops");

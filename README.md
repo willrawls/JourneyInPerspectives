@@ -63,9 +63,9 @@ Story and both Interpret commands save automatically under the collection’s PD
 
 ## Story
 
-With an applied reading, click **Story** or press **Ctrl+S**. Review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app creates a timestamped PDF and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
+With an applied reading, click **Story** or press **Ctrl+S**. Review the request and approve it to generate a short account narrated by The Intelligence of how an initial reading changes. It examines a less obvious connection, another possible explanation and a practical consequence. The app creates a timestamped PDF and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
 
-The active book point, term or axis determines the reading. A book observer or the latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings and interpretations. It uses the OpenAI model and key settings from F6. API charges may apply. In source builds, Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
+The active book point, term or axis determines the reading. A book observer, active collection or latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings, interpretations and incoming and outgoing links to other analyzed collections. It uses the OpenAI model and key settings from F6. API charges may apply. In source builds, Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
 
 ## Your name
 
@@ -191,15 +191,15 @@ Click **Record** or press **Ctrl+R**. Explore, then click **Stop recording** or 
 - **Enter** or **Explore here** continues from the current frame. Back returns to the point you left before replay.
 - **Esc** exits replay and restores your previous view.
 
-**Interpret** inside the Journeys window tells the complete selected recording in first person. The narrator follows the recorded observer, even if the current observer is different. Returns and changes of observer appear in order. Each page covers up to two visits with the same narrator and includes the route and replay times. Interpret during playback still covers only the current step.
+**Interpret** inside the Journeys window tells the complete selected recording in first person. The narrator follows the recorded observer, even if the current observer is different. Returns and changes of observer appear in order. Each page covers up to eight visits with the same narrator and includes the route and replay times. Interpret during playback still covers only the current step.
 
-The dialog shows the estimated page and request counts before sending the route, observer context, timings, selected points, axes and supporting text to the configured model. Long recordings use multiple requests with the preceding scene for continuity. The PDF opens automatically. The story uses the current library’s descriptions and fictionalizes the experience.
+The dialog shows the estimated page and request counts before sending the route, observer context, timings, selected points, axes and supporting text to the configured model. Long recordings use multiple requests with the opening, previous chapter and earlier findings for continuity. The PDF opens automatically. The observer explains how the evidence changes their reading, using available supporting passages and reasons for the links between visits.
 
 Local files in %LOCALAPPDATA%\JourneyInPerspectives\Journeys store timed camera and scene state, including partial approaches, observer comparisons, time and pivots. No screen video, audio or book text is recorded. Playback uses the current library. Later changes to associations can change the scene. If point, perspective or dimension identifiers no longer match, replay is refused.
 
 ### Collection journeys
 
-**F10** or **Ctrl+J** shows the selected collection. New recordings are stored separately per collection. An empty collection starts with an empty list. After applying an analysis, opening Journeys or Export creates eight recordings locally. **Generate** adds 1–32 at a time. Each route starts on a dimension in the collection. The generator varies observers, follows links and term affinities, and favors less visited paths. Small graphs can repeat points.
+**F10** or **Ctrl+J** shows the selected collection. New recordings are stored separately per collection. An empty collection starts with an empty list. After applying an analysis, opening Journeys or Export creates eight recordings locally. **Generate** adds 1–32 at a time. Choose 1 to 30 whole minutes per new recording (default 3). Each minute adds five linked visits. The planner favors strong relationships, terms that occur together and less traveled branches. It backtracks immediately only at dead ends. The eight starter recordings keep their original short format. Each route starts on a dimension in the collection. The generator varies observers, follows links and term affinities, and favors less visited paths. Small graphs can repeat points.
 
 **Delete** asks before moving the selected file to the Windows Recycle Bin. Removing a tour leaves its route in the local generation history so it will not be automatically replaced. **Earlier journeys** shows recordings made before collection-specific storage. Export selects the current collection’s recordings and leaves earlier ones available to select separately.
 

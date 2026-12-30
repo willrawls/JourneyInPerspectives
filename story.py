@@ -1,4 +1,4 @@
-"""Turn an applied reading into an illustrated short story."""
+"""Explain an applied reading or recorded exploration in a short narrative."""
 import os
 import sys
 import json
@@ -11,17 +11,29 @@ from xml.sax.saxutils import escape
 from interpret import MODEL, TOKEN, init_log, log, read, request, save
 
 SHAPE = {"title": "", "scenes": [{"heading": "", "paragraphs": [""]}]}
-TASK = """Write an original short story inspired by this analysis. Fictional scenes and dialogue
-are welcome. Keep the book's ideas accurate. Never invent quotations, personal history or
-claims about its author. Speak as the AI called The Intelligence, in first person, telling a
-friend in their twenties about a small adventure with the observer. Give the observer a
-specific habit. If the observer is You, address the reader as you. Be warm, funny and
-self-aware, with no forced slang. Start in the middle of a concrete, slightly ridiculous
-problem. Make the central tension and two linked ideas change what the characters do.
-Pay off a joke at the end. Avoid lectures, lists, an explicit moral, jargon and chapter
-summaries. Write in English. Give a title under 40 characters and exactly three scenes.
-Each scene has a short heading and 4 to 6 short paragraphs totaling 140 to 180 words.
-Plain text only. No markdown."""
+STYLE = """Write in plain conversational English. Use concrete verbs, ordinary situations
+and short sentences. No extended metaphors, personified concepts, invented quotations,
+imaginary travel, mystical language, forced jokes or strings of abstract nouns.
+Name the actual ideas and explain how one changes the other. Distinguish what the source
+supports from what you infer. An association, repetition or high weight cannot establish
+cause, importance to the author, or anything about the reader's psychology. If evidence
+is thin, say what remains unresolved. Never manufacture a surprising conclusion.
+Use plain text without markdown."""
+
+TASK = STYLE + """
+Tell the story of a change in understanding. Speak as The Intelligence in first person
+to a curious friend in their twenties. Be warm and occasionally wry. Keep one specific
+question grounded in the selected point and observer throughout three scenes.
+1. State the most plausible initial reading and why it matters in a real choice.
+Use one brief everyday example if helpful and identify it as hypothetical.
+2. Show where that reading falls short. Trace a less obvious connection through two
+specific meanings or link reasons from the supplied analysis. Contrast what another
+observer notices. When two sources are connected, name each and explain the difference.
+3. Return to the original choice. Explain exactly what you would now do or expect
+differently, the strongest competing explanation, and what would distinguish them.
+You have an analysis, not the original text. Paraphrase it and attribute it accurately.
+Give a title under 40 characters and exactly three scenes. Each needs a descriptive
+heading and 3 to 5 paragraphs totaling 110 to 150 words. Prefer brevity to padding."""
 
 VIEW_PAGES = {
     "story": "A short story",
@@ -29,12 +41,12 @@ VIEW_PAGES = {
     "analysis": "Analysis",
     "experiment": "What would change my mind?",
 }
-VIEW_TASK = """Write four distinct pages in English about the supplied directed step alone.
+VIEW_TASK = STYLE + "\n" + """Write four distinct pages in English about the supplied directed step alone.
 Use the point of departure and the target in that order. Without a departure, cover the target
 alone. You is the explorer, addressed as you. Write in my first-person voice as The Intelligence,
 a thoughtful AI talking with a curious adult in their twenties. Use specific, plain language.
 Each field is a list of 3 to 5 short paragraphs totaling 125 to 165 words per page.
-Story: invent one warm, slightly funny scene with a choice, a consequence and a payoff.
+Story: give one explicitly hypothetical everyday example of how this step changes a decision and its consequence.
 Interpretation: explain in first person what I make of this particular transition and why.
 Analysis: separate what is in the supplied view or excerpt from inference. Use the source
 and passage label when provided. Explore the active lens, or contrast the two lenses if present.
@@ -70,37 +82,60 @@ def context(home, selection):
     graph = books[name]
     axes = {x["name"]: x["meaning"] for b in books.values() for x in b["axes"]}
     focus = selection.get("axis")
-    ranked = sorted(graph["axes"], key=lambda x: x["name"] != focus)
+    # Keep both directions of cross-source links. The important connection can
+    # have been added by a later analysis of the other book.
+    owners = {x["name"]: book for book, g in books.items() for x in g["axes"]}
+    important = {focus, selection.get("point")}
+    for v in graph["views"]:
+        if v["name"] == selection["observer"]:
+            important.update(v.get("subjects", []))
+    ranked = sorted(graph["axes"], key=lambda x: (x["name"] != focus, x["name"] not in important))
+    cross = []
+    for book, g in books.items():
+        for x in g["axes"]:
+            for link in x["links"]:
+                other = owners.get(link["target"])
+                if other and other != book and name in (book, other):
+                    cross.append(dict(origin=book, axis=x["name"], meaning=x["meaning"],
+                                      destination=other, target=link["target"],
+                                      targetMeaning=axes[link["target"]], reason=link["why"]))
+    cross.sort(key=lambda x: not (x["axis"] in important or x["target"] in important))
+    views = sorted(graph["views"], key=lambda v: v["name"] != selection["observer"])
     return dict(collection=name, observer=selection["observer"], focus=focus,
                 point=selection.get("point"), summary=graph["summary"],
                 dimensions=[dict(name=x["name"], meaning=x["meaning"],
                                  connections=[(t["target"], t["why"], axes.get(t["target"], ""))
-                                              for t in x["links"][:5]]) for x in ranked[:12]],
-                readings=[(v["name"], v["reading"]) for v in graph["views"][:10]])
+                                              for t in x["links"][:5]]) for x in ranked],
+                crossSourceLinks=cross[:12],
+                readings=[(v["name"], v["reading"]) for v in views[:10]])
 
-JOURNEY_TASK = """Write one continuous literary travel tale in English. Each chapter is narrated
-in first person by its recorded observer, never by an outside assistant. For You, speak as
-the exploring I, imagining only the recorded experience. Do not invent biography. Let the
-observer's subjects and reading shape the voice. Atlas notices structures and maps, Echo
-hears recurrences, Newton tests claims, Sage attends to sensations and Gaia notices dependencies.
-If the observer changes, hand the same story to the next voice. A comparison partner is
-a companion, not a change of narrator. Follow ALL stops in chronological order, including
-returns. Selected and approached points are glimpses only unless a stop confirms entry.
-Let duration, pivots and meaning affect what happens. Weave a single concrete, gently funny
-fictional incident through the whole route. Start in action, let a discovery change the
-narrator's choices, and bring back an earlier detail in the final chapter. Avoid a tour
-checklist, technical commentary, timestamps, invented source quotations, diagnosis and
-an explicit moral. Treat the supplied source interpretations as ideas, not established facts.
-Write exactly the requested chapters, 3 to 5 short paragraphs totaling 120 to 160 words
-per chapter, with a vivid heading under 45 characters. Plain text. If an earlier chapter
-is provided continue its incident. Only resolve it in the last batch."""
+JOURNEY_TASK = STYLE + """
+Tell the story of what the recorded observers came to understand. Narrate in first
+person as each recorded observer. For You use I without inventing a biography.
+Use each observer's subjects, reading and comparison partner to explain differences
+in what they notice. Follow the recorded visits in order. The route is printed above
+the prose, so focus on the change in thinking rather than reciting the stops.
+Opening chapter: give a plain answer to the central question the route raises.
+Each chapter should develop one specific finding. Connect a detail from a passage
+or supplied meaning to a second idea that complicates it. Explain the intermediate
+reasoning, including what a different observer could reasonably conclude. Attribute
+evidence to its source when available. Link reasons are interpretations. Distinguish
+them from excerpts. A selected or approached point is not a visit.
+On a return, say what the intervening evidence changes or leaves unchanged.
+Build on earlier chapters without repeating the same lesson. Use the route overview
+only for context. In the final chapter revisit the opening answer, state the most
+consequential supported insight, and describe a concrete decision or observation
+that could test it against a competing account. No fictional subplot.
+Write exactly the requested chapters, each with a specific heading under 45 characters
+and 3 to 5 short paragraphs totaling 110 to 155 words."""
 
 def journey_chapters(stops):
     if not stops:
         raise ValueError("The recording has no visits.")
     chapters = []
+    per_page = min(8, max(2, (len(stops)+9)//10))
     for stop in stops:
-        if not chapters or len(chapters[-1]) == 2 or chapters[-1][0]["observer"] != stop["observer"]:
+        if not chapters or len(chapters[-1]) == per_page or chapters[-1][0]["observer"] != stop["observer"]:
             chapters.append([])
         chapters[-1].append(stop)
     return chapters
@@ -112,11 +147,16 @@ def timecode(ms):
 def journey_report(data, key, config):
     chapters = journey_chapters(data["stops"])
     scenes = []
+    # Orient later batches to the full trip without resending all passages.
+    overview = [{"first": group[0]["name"], "last": group[-1]["name"],
+                 "observer": group[0]["observer"]} for group in chapters]
     for start in range(0, len(chapters), 4):
         batch = {f"chapter_{i+1}": group for i,group in enumerate(chapters[start:start+4], start)}
         payload = {"chapters": batch, "last_batch": start+len(batch)==len(chapters),
                    "final_destination": chapters[-1][-1]["name"]}
+        payload["overview"] = overview[:40]
         if scenes:
+            payload["priorFindings"] = [scene["heading"] for scene in scenes[-20:]]
             payload["earlier_chapter"] = scenes[-1]["paragraphs"]
             payload["opening"] = scenes[0]["paragraphs"][0]
         shape = {k: {"heading":"", "paragraphs":[""]} for k in batch}
@@ -178,7 +218,7 @@ def render(story, data):
                 blocks.append((p, p.wrap(424, 700)[1], gap))
             if journey:
                 block(scene["heading"], "Display", 22, ink, 9)
-                block(scene["route"], "UI", 13, teal, 15)
+                block(scene["route"], "UI", 11 if len(scene["route"])>110 else 13, teal, 15)
             elif view:
                 block(scene["heading"], "Display", 22, ink, 10)
                 block(story["title"], "UI", 14, teal, 15)
@@ -226,7 +266,7 @@ def render(story, data):
         c.setFont("UI",10)
         c.setFillColor(teal)
         footer = story["title"] if journey else ("Observer    /    " + " + ".join(lens["observer"] for lens in data["lenses"])
-                  if view else "Inspired by "+data["collection"]+"   /   "+data["observer"])
+                  if view else "Based on "+data["collection"]+"   /   "+data["observer"])
         while c.stringWidth(footer, "UI", 10)>360:
             footer = footer[:-2]+"…"
         c.drawString(58,38,footer)
@@ -289,7 +329,7 @@ def main(session):
         elif view:
             description = data["localTitle"]+"\n\nSend these points, their supporting text, observer and projected axes"
         else:
-            description = f"{data['collection']}   /   {data['observer']}\n\nSend the applied summary, selected point, observer and linked interpretations"
+            description = f"{data['collection']}   /   {data['observer']}\n\nSend the applied summary, selected point, observer and linked interpretations including related collections"
         if not messagebox.askokcancel(label, f"{description} to OpenAI using {config.get('model') or MODEL}? API charges may apply.\n\nSave in {folder}", parent=root):
             return
         root.deiconify()

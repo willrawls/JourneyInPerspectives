@@ -3,17 +3,21 @@
 #include <random>
 
 inline void writeTour(const World& w,const filesystem::path& dir,const filesystem::path& destination,
-                      int view,const vector<int>& stops,unsigned style=0){
+                      int view,const vector<int>& stops,unsigned style=0,int minutes=0){
     Moment m;
     auto& v=m.v;auto& s=v.state;
     s.view=view;s.sourceOnly=!style||w.dimension(stops.front())>=0;v.cruise=true;
     Journeys j;
     float direction=style%2?-1.f:1.f;
-    int frames=style?165+int(style%5)*15:250;
+    int defaultFrames=style?165+int(style%5)*15:250;
     s.time=style?float((style*17)%89)/90.f:0;
     float initialTime=s.time;
     ULONGLONG ms=0;
     for(size_t i=0;i<stops.size();i++){
+        // Partition the requested 25 fps timeline without cumulative rounding.
+        auto total=size_t(minutes)*1500;
+        int frames=minutes?int(total*(i+1)/stops.size()-total*i/stops.size()):defaultFrames;
+        if(minutes)s.pivots.clear();
         int here=stops[i],next=i+1<stops.size()?stops[i+1]:-1;
         s.arrive(here);v.selected=here;v.detail=true;m.flight={};
         int axis=w.dimension(here);
@@ -145,7 +149,17 @@ struct TourPlanner {
         }
         routes.insert(route);
     }
-    pair<int,vector<int>> plan(){
+    // Prefer an explicit link or a term strongly associated with this axis.
+    float relevance(int a,int b)const{
+        if(w.terms.contains(b))swap(a,b);
+        if(w.terms.contains(a)){
+            auto& weights=w.terms.at(a).affinity;
+            int d=w.dimension(b);
+            return weights.contains(d)?weights.at(d):0.f;
+        }
+        return w.dimension(a)>=0&&w.dimension(b)>=0?1.f:.5f;
+    }
+    pair<int,vector<int>> plan(int minutes=0){
         mt19937 random(3179+serial);
         auto noise=[&](){return float(random()%10000)/10000;};
         int view=views.front();
@@ -176,7 +190,9 @@ struct TourPlanner {
                 if(score>top){top=score;first=id;}
             }
             vector<int> route{first};
-            int length=4+int((serial+trial)%4);
+            int length=minutes?minutes*5:4+int((serial+trial)%4);
+            map<int,int> lastSeen{{first,0}};
+            map<pair<int,int>,int> walked;
             float quality=-beginnings[first]+noise();
             while(int(route.size())<length){
                 int here=route.back(),choice=-1;
@@ -184,15 +200,33 @@ struct TourPlanner {
                 for(int id:edges[here]){
                     int uses=traversals[minmax(id,here)];
                     float score=affinity(id)+noise()*2-uses*2-visits[id]*.45f;
-                    if(find(route.begin(),route.end(),id)!=route.end())score-=20;
-                    if(route.size()>1&&id==route[route.size()-2])score-=8;
+                    if(minutes){
+                        // Return to a hub to reach another branch, but avoid short loops.
+                        if(route.size()>1&&edges[here].size()>1&&id==route[route.size()-2])continue;
+                        auto edgeKey=minmax(id,here);
+                        score=affinity(id)+4*relevance(here,id)+noise()
+                            -log1pf(float(uses))-.45f*log1pf(float(visits[id]))-3*walked[edgeKey];
+                        if(lastSeen.contains(id))score-=16.f/(int(route.size())-lastSeen[id]);
+                        if(edges[id].size()==1&&int(route.size())+1<length)score-=2;
+                        if(route.size()>1&&w.terms.contains(route[route.size()-2])&&w.terms.contains(id)){
+                            auto& nearby=w.terms.at(route[route.size()-2]).nearby;
+                            if(nearby.contains(w.terms.at(id).word))score+=2;
+                        }
+                    }else{
+                        if(find(route.begin(),route.end(),id)!=route.end())score-=20;
+                        if(route.size()>1&&id==route[route.size()-2])score-=8;
+                    }
                     if(score>high){high=score;choice=id;}
                 }
                 if(choice<0)break;
                 bool repeated=find(route.begin(),route.end(),choice)!=route.end();
-                if(repeated&&route.size()>=3&&edges[choice].size()==1)break;
+                if(!minutes&&repeated&&route.size()>=3&&edges[choice].size()==1)break;
                 quality+=repeated?-1.f:1.f/(1+visits[choice]);
                 if(!traversals[minmax(choice,here)])quality+=.6f;
+                if(minutes){
+                    quality+=relevance(here,choice)-.5f*walked[minmax(choice,here)]++;
+                    lastSeen[choice]=int(route.size());
+                }
                 route.push_back(choice);
             }
             if(routes.contains(route))quality-=100;
@@ -205,7 +239,8 @@ struct TourPlanner {
 
 // The compact route ledger survives deletion. It keeps the initial set from
 // being regenerated and lets later batches favor less travelled connections.
-inline void generateTours(const World& w,const filesystem::path& dir,const S& owner,int extra=0){
+inline void generateTours(const World& w,const filesystem::path& dir,const S& owner,int extra=0,int minutes=0){
+    check(minutes>=0&&minutes<=30);
     auto ledger=dir/L"generated.txt";
     ifstream previous(ledger);
     TourPlanner planner(w,owner);
@@ -229,11 +264,11 @@ inline void generateTours(const World& w,const filesystem::path& dir,const S& ow
         return text;
     };
     for(int n=0;n<count;n++){
-        auto [view,route]=planner.plan();
+        auto [view,route]=planner.plan(minutes);
         S title=safe(w.obs[view].display())+L" - "+safe(w.title(route.front()))+L" to "+safe(w.title(route.back()));
         auto dest=dir/(L"Tour "+to_wstring(planner.serial+1)+L" - "+title+L".jip");
         check(!filesystem::exists(dest));
-        writeTour(w,dir,dest,view,route,planner.serial+1);
+        writeTour(w,dir,dest,view,route,planner.serial+1,minutes);
         log<<view;
         for(int id:route)log<<' '<<id;
         log<<endl;check(bool(log));
@@ -275,6 +310,21 @@ inline void testGeneratedTours(const World& w,const S& owner){
     listing.list(folder,w);check(listing.files.size()==7&&!filesystem::exists(gone));
     generateTours(w,folder,owner,3);
     listing.list(folder,w);check(listing.files.size()==10&&!filesystem::exists(gone));
+    TourPlanner timed(w,owner);
+    for(int minutes:{1,30}){
+        auto [view,route]=timed.plan(minutes);
+        check(int(route.size())==minutes*5);
+        for(size_t i=1;i<route.size();i++){
+            check(timed.edges[route[i-1]].contains(route[i]));
+            if(i>1&&timed.edges[route[i-1]].size()>1)check(route[i-2]!=route[i]);
+        }
+        auto file=folder/L"timed.jip";
+        writeTour(w,folder,file,view,route,1,minutes);
+        Journeys reader;reader.open(file,w);
+        check(reader.duration==60000ull*minutes);
+        Moment m;reader.advance(reader.duration,m);check(reader.ended()&&m.v.state.focus==route.back());
+        reader.in.close();filesystem::remove(file);
+    }
     for(auto& path:listing.files)filesystem::remove(path);
     filesystem::remove(folder/L"generated.txt");
     filesystem::remove(folder);filesystem::remove(folder.parent_path());filesystem::remove(home);
