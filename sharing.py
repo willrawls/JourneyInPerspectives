@@ -14,7 +14,7 @@ import uuid
 
 from interpret import read, extract
 
-APP = Path(__file__).with_name("JourneyInPerspectives.exe")
+APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).with_name("JourneyInPerspectives.exe")
 LIMIT = 256 * 1024 * 1024
 LEGACY = "JourneyInPerspectives/1"
 FORMAT = "JourneyInPerspectives/2"

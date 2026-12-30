@@ -313,6 +313,25 @@ class Library:
 
 
 if __name__=="__main__":
+    if getattr(sys, "frozen", False):
+        # Native launches supply a script path. Dispatch only bundled code.
+        import story
+        import sharing
+        tool = Path(sys.argv.pop(1)).name
+        if tool == "--self-test":
+            import pypdf
+            from reportlab.pdfgen.canvas import Canvas
+            root = tk.Tk()
+            root.withdraw()
+            root.iconbitmap(str(Path(__file__).with_name("Journey.ico")))
+            root.destroy()
+            sys.exit(0 if sharing.APP.is_file() else 1)
+        if tool == "story.py":
+            sys.exit(story.main(Path(sys.argv[1])))
+        if tool == "sharing.py":
+            sys.exit(sharing.main(sys.argv[1], Path(sys.argv[2])))
+        if tool != "library.pyw":
+            sys.exit(2)
     session=Path(sys.argv[1])
     init_log(session.parent)
     log.info("Library opened")

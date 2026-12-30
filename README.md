@@ -2,6 +2,14 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick your own perspective, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## Windows installer
+
+[Download the latest x64 installer](https://alreadyhere.training/journeys/latest) and run it on Windows 10 or 11. Setup installs for your account and always adds Journey in Perspectives to Start. Choose the desktop shortcut and taskbar request independently. Windows controls pinning. If the prompt is unavailable, right-click the running app on the taskbar.
+
+Leave the masked API key field blank to keep your existing settings. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
+
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.0.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+
 ## Help and The Intelligence
 
 **F1**, **V** or **Help** opens the guide. Shortcuts comes first. Click a topic or use Up and Down to see its purpose, controls and a suggested experiment. Esc closes it.
@@ -49,7 +57,7 @@ Story and both Interpret commands save automatically under the collection’s PD
 
 With an applied reading, click **Story** or press **Ctrl+S**. Review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app creates a timestamped PDF and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
 
-The active book point, term or axis determines the reading. A book observer or the latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings and interpretations. It uses the OpenAI model and key settings from F6. API charges may apply. Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
+The active book point, term or axis determines the reading. A book observer or the latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings and interpretations. It uses the OpenAI model and key settings from F6. API charges may apply. In source builds, Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
 
 ## Your name
 
@@ -57,7 +65,7 @@ On first launch, type your name and press Enter, or keep **You**. Change it late
 
 ## Interpret a book with F6
 
-Open **F6** or launch with `--library`. The optional source window requires Python 3.13+ with Tk and pythonw.exe on PATH. Install PDF support with `python -m pip install pypdf`. Run `python -m unittest -v test_interpret` to exercise file handling, validation and the library offline.
+Open **F6** or launch with `--library`. For source builds, the optional source window requires Python 3.13+ with Tk and pythonw.exe on PATH. Install PDF support with `python -m pip install pypdf`. Run `python -m unittest -v test_interpret` to exercise file handling, validation and the library offline.
 
 1. Choose **New collection**, give the folder a name, and select one or more UTF-8 text or Markdown files, DOCX manuscripts or text-based PDFs. Use **Add files** for another volume. Scans need OCR first. The DOCX reader uses the main document body.
 2. Choose **Environment** to use JIP_CHATGPT_TOKEN, **Ask each time** for a masked single-pass API key, or **Set system key** to open an elevated Windows prompt. Select **System key** to read the machine value directly. Saving replaces the machine value and exposes it to all users on the computer. The app never falls back to OPENAI_API_KEY.

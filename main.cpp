@@ -11,6 +11,27 @@
 #include "journeys.h"
 #include "guide.h"
 #include "tours.h"
+#include <winrt/Windows.UI.Shell.h>
+
+static filesystem::path supportProgram(const filesystem::path& dir){
+    auto packaged=dir/L"JourneySupport.exe";
+    return filesystem::exists(packaged)?packaged:filesystem::path(L"pythonw.exe");
+}
+
+static winrt::fire_and_forget requestPin(HWND window){
+    using namespace winrt::Windows::UI::Shell;
+    try{
+        if(winrt::try_get_activation_factory<TaskbarManager,ITaskbarManagerDesktopAppSupportStatics>()){
+            auto manager=TaskbarManager::GetDefault();
+            if(co_await manager.IsCurrentAppPinnedAsync())co_return;
+            if(manager.IsPinningAllowed()){
+                co_await manager.RequestPinCurrentAppAsync();
+                co_return;
+            }
+        }
+    }catch(const winrt::hresult_error&){}
+    if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
+}
 
 enum Action {ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
@@ -580,9 +601,9 @@ struct App: Connections {
         auto dataPath=personal.parent_path()/(L"story-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
         ofstream out(dataPath,ios::binary);out<<winrt::to_string(data.Stringify());out.close();
         S args=L"\""+helper.wstring()+L"\" \""+dataPath.wstring()+L"\"";
-        if(!out||INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),nullptr,SW_SHOWNORMAL))<=32){
+        if(!out||INT_PTR(ShellExecute(hwnd,L"open",supportProgram(helper.parent_path()).c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32){
             error_code ec;filesystem::remove(dataPath,ec);
-            MessageBox(hwnd,L"Could not launch the PDF writer. Check pythonw.exe and write access.",L"PDF",MB_ICONWARNING);
+            MessageBox(hwnd,L"Could not launch the PDF writer. Check the installation and write access.",L"PDF",MB_ICONWARNING);
         }
     }
     void sharing(bool exporting){
@@ -613,7 +634,7 @@ struct App: Connections {
             ofstream out(info,ios::binary);
             out<<winrt::to_string(sessionInfo.Stringify());out.close();check(bool(out));
             S args=L"\""+(dir/L"sharing.py").wstring()+L"\" "+(exporting?L"export":L"import")+L" \""+info.wstring()+L"\"";
-            check(INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),dir.c_str(),SW_SHOWNORMAL))>32);
+            check(INT_PTR(ShellExecute(hwnd,L"open",supportProgram(dir).c_str(),args.c_str(),dir.c_str(),SW_SHOWNORMAL))>32);
         }catch(...){
             MessageBox(hwnd,L"Could not start sharing. Check the applied readings and Python installation.",L"Share",MB_ICONWARNING);
         }
@@ -629,10 +650,11 @@ struct App: Connections {
         SHELLEXECUTEINFO info{sizeof(info)};
         S params=L"\""+(dir/L"library.pyw").wstring()+L"\" \""+session.wstring()+L"\"";
         info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
-        info.lpFile=L"pythonw.exe";info.lpParameters=params.c_str();
+        auto program=supportProgram(dir);
+        info.lpFile=program.c_str();info.lpParameters=params.c_str();
         info.lpDirectory=dir.c_str();info.nShow=SW_SHOWNORMAL;
         if(out&&ShellExecuteEx(&info)&&info.hProcess)libraryProcess=info.hProcess;
-        else MessageBox(hwnd,L"Install Python 3.13+ with Tk and pythonw on PATH.",L"Source library",MB_ICONWARNING);
+        else MessageBox(hwnd,L"Check your installation or Python environment.",L"Source library",MB_ICONWARNING);
     }
     void chooseAxis(int axis){
         bankStart=axis<100?axis/16*16:100+(axis-100)/16*16;
@@ -2116,6 +2138,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(S(args)==L"--connections"){app.openReading(app.latest);app.openConnections();}
         if(askName)app.beginName();
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
+        if(launch==L"--pin")requestPin(app.hwnd);
         if(!askName&&S(args)==L"--journeys")app.browse();
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
