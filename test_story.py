@@ -10,6 +10,12 @@ import story
 
 
 class StoryTests(unittest.TestCase):
+    def tearDown(self):
+        # Each dialog normally runs in its own process. Release any Tk cycles
+        # on the GUI thread before the next test starts a worker.
+        import gc
+        gc.collect()
+
     def test_selection_latest_pass_and_related_meanings(self):
         def record(book, axis, meaning, target):
             return dict(collection=book, analysis=dict(summary=meaning, views=[],
@@ -49,7 +55,7 @@ class StoryTests(unittest.TestCase):
             story.main(session)
             errors.assert_not_called()
             opener.assert_called_once_with(next(home.glob("*.pdf")))
-            self.assertEqual(story.read(home/"story-folder.json")["folder"], folder)
+            self.assertEqual(story.read(home/"pdf-folder.json")["folder"], folder)
 
     def test_view_is_four_scoped_pages_and_opens_automatically(self):
         import os
@@ -67,14 +73,14 @@ class StoryTests(unittest.TestCase):
                                 ("tkinter.messagebox.askokcancel",True)]:
                 stack.enter_context(patch(name,return_value=value))
             ask = stack.enter_context(patch("tkinter.messagebox.askyesno"))
-            choose = stack.enter_context(patch("tkinter.filedialog.askdirectory"))
+            choose = stack.enter_context(patch("tkinter.filedialog.askdirectory", return_value=folder))
             errors = stack.enter_context(patch("tkinter.messagebox.showerror"))
             opener = stack.enter_context(patch("os.startfile"))
             provider = stack.enter_context(patch("story.request",return_value=pages))
             story.main(session)
             errors.assert_not_called()
             ask.assert_not_called()
-            choose.assert_not_called()
+            self.assertEqual(choose.call_args.kwargs["initialdir"],folder)
             output = next(home.glob("*.pdf"))
             opener.assert_called_once_with(output)
             self.assertNotIn("Casey",json.dumps(provider.call_args.args[2]))
@@ -86,6 +92,69 @@ class StoryTests(unittest.TestCase):
                 self.assertIn(label,text)
                 self.assertIn(selection["localTitle"],text)
                 self.assertIn(pages[key][0],text)
+
+    def test_recorded_dialog_uses_saved_folder_and_opens_tale(self):
+        import os
+        from contextlib import ExitStack
+        with TemporaryDirectory() as folder, ExitStack() as stack:
+            home = Path(folder)
+            session = home/"journey.json"
+            stop = dict(observer="Atlas", name="River", startMs=0, endMs=10000)
+            story.save(session,dict(kind="journey",localTitle="The route",stops=[stop]))
+            story.save(home/"story-folder.json",dict(folder=folder))
+            stack.enter_context(patch.dict(os.environ, {"JIP_CHATGPT_TOKEN":"dummy"}))
+            for name in ["story.init_log", "tkinter.Tk.deiconify"]:
+                stack.enter_context(patch(name))
+            choose = stack.enter_context(patch("tkinter.filedialog.askdirectory",return_value=folder))
+            consent = stack.enter_context(patch("tkinter.messagebox.askokcancel",return_value=True))
+            errors = stack.enter_context(patch("tkinter.messagebox.showerror"))
+            opener = stack.enter_context(patch("os.startfile"))
+            chapter = dict(heading="My crossing",paragraphs=["I followed the river."])
+            stack.enter_context(patch("story.request",return_value=dict(chapter_1=chapter)))
+            story.main(session)
+            errors.assert_not_called()
+            self.assertEqual(choose.call_args.kwargs["initialdir"],folder)
+            self.assertIn("The route",consent.call_args.args[1])
+            output = next(home.glob("Journey Tale*.pdf"))
+            opener.assert_called_once_with(output)
+            self.assertEqual(PdfReader(output).metadata.author,"Atlas")
+
+    def test_shared_folder_and_missing_previous(self):
+        with TemporaryDirectory() as folder:
+            home = Path(folder)
+            story.save(home/"story-folder.json",dict(folder=folder))
+            self.assertEqual(story.pdf_folder(home),folder)
+            other = home/"Reports"
+            other.mkdir()
+            story.save(home/"pdf-folder.json",dict(folder=str(other)))
+            self.assertEqual(story.pdf_folder(home),str(other))
+            other.rmdir()
+            self.assertEqual(story.pdf_folder(home),folder)
+
+    def test_whole_journey_preserves_returns_and_observer_switches(self):
+        stops = [dict(name=name,observer=voice,startMs=i*1000,endMs=(i+1)*1000)
+                 for i,(name,voice) in enumerate([("Rain","Atlas"),("Mist","Atlas"),
+                     ("Rain","Echo"),("Wind","Sage"),("Wind","Echo"),
+                     ("Rain","Atlas"),("Sun","Atlas"),("Home","Echo")])]
+        data = dict(kind="journey",localTitle="A local file",stops=stops)
+        def write(key, task, payload, shape, **options):
+            self.assertNotIn(data["localTitle"],json.dumps(payload))
+            return {name:dict(heading="The weather",paragraphs=["I followed a cloud."]) for name in shape}
+        with TemporaryDirectory() as folder, patch.object(story,"request",side_effect=write) as provider:
+            path = story.create(Path(folder),data,"dummy",{})
+            pdf = PdfReader(path)
+            self.assertEqual(len(pdf.pages),6)
+            self.assertEqual(provider.call_count,2)
+            calls = [call.args[2] for call in provider.call_args_list]
+            self.assertEqual([stop for call in calls for group in call["chapters"].values() for stop in group],stops)
+            self.assertFalse(calls[0]["last_batch"])
+            self.assertTrue(calls[1]["last_batch"])
+            self.assertIn("earlier_chapter",calls[1])
+            for page, group in zip(pdf.pages,story.journey_chapters(stops)):
+                text = page.extract_text()
+                self.assertIn(group[0]["observer"],text)
+                self.assertIn(" → ".join(s["name"] for s in group),text)
+            self.assertIn("0:07 – 0:08",pdf.pages[-1].extract_text())
 
     def test_three_pages_and_overflow_guard(self):
         sample = dict(title="A & B", scenes=[

@@ -107,12 +107,17 @@ struct Journeys {
         stamp=0;paused=false;previousFocus=currentFocus=-1;
     }
     bool advance(ULONGLONG ms,Moment& current){
+        return advance(ms,current,[](ULONGLONG,const Moment&){});
+    }
+    template<class Visitor>
+    bool advance(ULONGLONG ms,Moment& current,Visitor visit){
         stamp=min(duration,stamp+ms);
         bool changed=false;
         while(nextAt<=stamp){
             if(next.v.state.focus!=currentFocus){
                 previousFocus=currentFocus;currentFocus=next.v.state.focus;
             }
+            visit(nextAt,next);
             current=next;changed=true;
             in>>ws;
             if(in.eof()){
@@ -152,14 +157,16 @@ struct Journeys {
             if(items.empty()){
                 SetDlgItemText(h,1002,L"No journeys yet. Start recording, explore, then click Stop.");
                 EnableWindow(GetDlgItem(h,IDOK),FALSE);
+                EnableWindow(GetDlgItem(h,1004),FALSE);
             }else SendDlgItemMessage(h,1001,LB_SETCURSEL,0,0);
             return TRUE;
         }
         if(msg!=WM_COMMAND)return FALSE;
         if(LOWORD(wp)==IDCANCEL||LOWORD(wp)==1003){EndDialog(h,LOWORD(wp)==1003?-2:0);return TRUE;}
-        if(LOWORD(wp)==IDOK||(LOWORD(wp)==1001&&HIWORD(wp)==LBN_DBLCLK)){
+        if(LOWORD(wp)==1004||LOWORD(wp)==IDOK||(LOWORD(wp)==1001&&HIWORD(wp)==LBN_DBLCLK)){
             auto index=SendDlgItemMessage(h,1001,LB_GETCURSEL,0,0);
-            if(index!=LB_ERR)EndDialog(h,index+1);
+            // Positive results replay. -1 is a dialog failure and -2 starts recording.
+            if(index!=LB_ERR)EndDialog(h,LOWORD(wp)==1004?-3-index:index+1);
             return TRUE;
         }
         return FALSE;

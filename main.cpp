@@ -128,6 +128,10 @@ struct App: Connections {
             auto choice=DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
             check(choice!=-1);
             if(choice==-2)record();
+            if(choice<=-3){
+                try{launchPdf(recordedReading(journeys.files.at(size_t(-choice-3))));}
+                catch(...){MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Interpret",MB_ICONWARNING);}
+            }
             if(choice>0)replay(journeys.files.at(size_t(choice-1)));
         }catch(...){MessageBox(hwnd,L"Could not open saved journeys.",L"Journeys",MB_ICONWARNING);}
         browsing=false;dirty=true;
@@ -433,6 +437,77 @@ struct App: Connections {
     HANDLE libraryProcess=nullptr;
     filesystem::path session;
     int helpIndex=0;
+    winrt::Windows::Data::Json::JsonObject reportPoint(int id)const{
+        using namespace winrt::Windows::Data::Json;
+        JsonObject item;
+        bool person=id==world.id(L"You");
+        item.SetNamedValue(L"name",JsonValue::CreateStringValue(person?S(L"You"):world.title(id)));
+        if(person)return item;
+        auto& n=node(id);
+        if(world.terms.contains(id)){
+            item.SetNamedValue(L"source",JsonValue::CreateStringValue(n.note));
+            item.SetNamedValue(L"excerpt",JsonValue::CreateStringValue(n.inside.substr(0,800)));
+        }else{
+            item.SetNamedValue(L"meaning",JsonValue::CreateStringValue(n.inside.substr(0,800)));
+            if(world.dimension(id)>=0)
+                item.SetNamedValue(L"source",JsonValue::CreateStringValue(world.aiAxes.at(n.name).first));
+        }
+        return item;
+    }
+    winrt::Windows::Data::Json::JsonObject recordedReading(const filesystem::path& path)const{
+        using namespace winrt::Windows::Data::Json;
+        Journeys reader;
+        reader.open(path,world);
+        JsonObject data;
+        data.SetNamedValue(L"kind",JsonValue::CreateStringValue(L"journey"));
+        data.SetNamedValue(L"localTitle",JsonValue::CreateStringValue(path.stem().wstring()));
+        JsonArray stops;
+        JsonObject stop;
+        int focus=-1,observer=-1,partner=-1;
+        map<int,float> previousPivots;
+        auto title=[&](int i){return i==world.id(L"You")?S(L"You"):world.title(i);};
+        auto append=[&](const wchar_t* field,const S& text){
+            auto values=stop.GetNamedArray(field);
+            if(values.Size()<12&&(!values.Size()||values.GetStringAt(values.Size()-1)!=text))
+                values.Append(JsonValue::CreateStringValue(text));
+        };
+        auto finish=[&](ULONGLONG ms){
+            if(focus<0)return;
+            stop.SetNamedValue(L"endMs",JsonValue::CreateNumberValue(double(ms)));
+            stops.Append(stop);
+        };
+        Moment lastFrame;
+        reader.advance(reader.duration,lastFrame,[&](ULONGLONG ms,const Moment& frame){
+            const State& state=frame.v.state;
+            int second=state.compare?state.second:-1;
+            if(focus!=state.focus||observer!=state.view||partner!=second){
+                finish(ms);
+                focus=state.focus;observer=state.view;partner=second;
+                stop=reportPoint(focus);
+                stop.SetNamedValue(L"startMs",JsonValue::CreateNumberValue(double(ms)));
+                stop.SetNamedValue(L"observer",JsonValue::CreateStringValue(world.obs[observer].name));
+                if(partner>=0)stop.SetNamedValue(L"comparedWith",JsonValue::CreateStringValue(world.obs[partner].name));
+                for(auto name:{L"subjects",L"axes",L"pivots",L"approached",L"selected"})
+                    stop.SetNamedValue(name,JsonArray());
+                for(int id:world.obs[observer].subjects)append(L"subjects",title(id));
+                for(auto& r:world.readings)if(r.view==observer){
+                    stop.SetNamedValue(L"observerReading",JsonValue::CreateStringValue(r.body.substr(0,450)));
+                    break;
+                }
+            }
+            int axis=state.axis(world);
+            if(axis>=0)append(L"axes",world.dimensions[axis]);
+            for(auto [k,value]:state.pivots)
+                if(value!=previousPivots[k])append(L"pivots",world.dimensions[k]);
+            previousPivots=state.pivots;
+            if(frame.flight.active())append(L"approached",title(frame.flight.target));
+            else if(frame.v.selected!=focus)append(L"selected",title(frame.v.selected));
+        });
+        finish(reader.duration);
+        check(stops.Size()>0);
+        data.SetNamedValue(L"stops",stops);
+        return data;
+    }
     winrt::Windows::Data::Json::JsonObject currentReading()const{
         using namespace winrt::Windows::Data::Json;
         int target=flight.active()?flight.target:selected;
@@ -443,28 +518,12 @@ struct App: Connections {
                 if(it->state.focus!=target){from=it->state.focus;break;}
             }
         }
-        auto point=[&](int id){
-            JsonObject item;
-            bool person=id==world.id(L"You");
-            item.SetNamedValue(L"name",JsonValue::CreateStringValue(person?S(L"You"):world.title(id)));
-            if(person)return item;
-            auto& n=node(id);
-            if(world.terms.contains(id)){
-                item.SetNamedValue(L"source",JsonValue::CreateStringValue(n.note));
-                item.SetNamedValue(L"excerpt",JsonValue::CreateStringValue(n.inside.substr(0,800)));
-            }else{
-                item.SetNamedValue(L"meaning",JsonValue::CreateStringValue(n.inside.substr(0,800)));
-                if(world.dimension(id)>=0)
-                    item.SetNamedValue(L"source",JsonValue::CreateStringValue(world.aiAxes.at(n.name).first));
-            }
-            return item;
-        };
         JsonObject data;
         data.SetNamedValue(L"kind",JsonValue::CreateStringValue(L"view"));
         S path=from<0?L"":world.title(from)+L" → ";
         data.SetNamedValue(L"localTitle",JsonValue::CreateStringValue(path+world.title(target)));
-        if(from>=0)data.SetNamedValue(L"from",point(from));
-        data.SetNamedValue(L"target",point(target));
+        if(from>=0)data.SetNamedValue(L"from",reportPoint(from));
+        data.SetNamedValue(L"target",reportPoint(target));
         data.SetNamedValue(L"stage",JsonValue::CreateStringValue(flight.active()?L"approaching":
             target!=s.focus?L"selected":s.inside?L"inside":L"map"));
         int axis=s.axis(world);
@@ -1461,7 +1520,14 @@ struct App: Connections {
         journeys.list(dir/L"Journeys",world);check(journeys.files.size()==1);
         HWND dlg=CreateDialogParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
         check(dlg&&SendDlgItemMessage(dlg,1001,LB_GETCOUNT,0,0)==1);
+        check(IsWindowEnabled(GetDlgItem(dlg,1004)));
         DestroyWindow(dlg);
+        auto stops=recordedReading(journeys.files.front()).GetNamedArray(L"stops");
+        check(stops.Size()==2&&stops.GetObjectAt(0).GetNamedString(L"observer")==L"You");
+        check(stops.GetObjectAt(0).GetNamedArray(L"approached").Size()==1);
+        check(stops.GetObjectAt(1).GetNamedString(L"observer")==L"Echo");
+        check(stops.GetObjectAt(1).GetNamedString(L"comparedWith")==L"Atlas");
+        check(stops.GetObjectAt(1).GetNamedArray(L"pivots").Size()==1);
         home();replay(journeys.files.front());check(journeys.replaying()&&s.focus==root);
         replayTick(midpoint);draw();check(flight.active()&&flight.target==destination&&flight.depth>0);
         key(VK_SPACE);check(journeys.paused);key(VK_SPACE);

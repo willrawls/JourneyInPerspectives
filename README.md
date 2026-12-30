@@ -14,7 +14,7 @@ Click **Interpret** at the upper right or press **Ctrl+I**. Select a neighbor or
 
 The PDF has exactly four pages. A fictional story opens the report, followed by The Intelligence’s interpretation, an analysis of the available evidence, and a competing reading with a small experiment. The profile name in the path is typeset locally. The API receives the points, their relevant text, observer names, active dimension and strongest projected axes. These associations describe the simulation.
 
-Choose an output folder on first use. Each approved request saves a new file there and opens it in your PDF reader. Interpret uses the model and key settings from F6 and the same Python dependencies as Story. It works without a book.
+Choose the output folder when prompted. Story and both Interpret commands start in the last PDF folder you selected. Each approved interpretation saves a new file there and opens it in your PDF reader. Interpret uses the model and key settings from F6 and the same Python dependencies as Story. It works without a book.
 
 ## Story
 
@@ -131,6 +131,10 @@ Click **Record** or press **Ctrl+R**. Explore, then click **Stop recording** or 
 - **Space** pauses or resumes replay independently of simulated time.
 - **Enter** or **Explore here** continues from the current frame. Back returns to the point you left before replay.
 - **Esc** exits replay and restores your previous view.
+
+**Interpret** inside the Journeys window tells the complete selected recording in first person. The narrator follows the recorded observer, even if the current observer is different. Returns and changes of observer appear in order. Each page covers up to two visits with the same narrator and includes the route and replay times. Interpret during playback still covers only the current step.
+
+The dialog shows the estimated page and request counts before sending the route, observer context, timings, selected points, axes and supporting text to the configured model. Long recordings use multiple requests with the preceding scene for continuity. The PDF opens automatically. The story uses the current library’s descriptions and fictionalizes the experience.
 
 Local files in %LOCALAPPDATA%\JourneyInPerspectives\Journeys store timed camera and scene state, including partial approaches, observer comparisons, time and pivots. No screen video, audio or book text is recorded. Playback uses the current library. Later changes to associations can change the scene. If point, perspective or dimension identifiers no longer match, replay is refused.
 
