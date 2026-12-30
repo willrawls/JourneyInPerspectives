@@ -260,13 +260,24 @@ from that passage, copying provided quotes literally. Never invent text."""
     for kind, field, choices in (("axes","related","dimensions"), ("views","base","observers")):
         owned = {a["name"] for a in prior.get(kind, [])}
         shape[kind][0][field] = tuple(n for n in catalog[choices] if n not in owned)
-    quotes = [n["quote"] for group in evidence.values() if isinstance(group,list) for n in group]
-    if quotes and len(quotes)<150 and sum(map(len,quotes))<8000:
-        for kind in ("axes","views"):
-            shape[kind][0]["quote"] = tuple(dict.fromkeys(quotes))
+    # Keep manuscript punctuation out of schema literals. Bind citations to
+    # verified excerpts locally so names, quotation marks and Unicode survive.
+    citations={}
+    for label,group in evidence.items():
+        for note in group:
+            ref=f"E{len(citations)+1}"
+            citations[ref]=(label,note["quote"])
+            note["id"]=ref
+    if not citations:
+        raise ValueError("No citable passages found.")
+    for kind in ("axes","views"):
+        shape[kind][0]["quote"]=tuple(citations) if len(citations)<=300 else ""
+    task+=" In each quote field return only the exact excerpt ID (such as E1) from passages. The application inserts its verbatim text."
     for attempt in range(2):
         graph = ask(key, task, data, shape)
         for item in graph["axes"]+graph["views"]:
+            if item["quote"] in citations:
+                item["passage"],item["quote"]=citations[item["quote"]]
             quote=" ".join(item["quote"].split())
             if quote not in parts.get(item["passage"], ""):
                 item["passage"]=next((label for label,text in parts.items() if quote in text),"")

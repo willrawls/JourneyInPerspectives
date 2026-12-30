@@ -54,6 +54,18 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.validate(GRAPH,CATALOG,{"axes":[{"name":"Lost"}]},parts)
 
+    def test_quote_ids(self):
+        text='A "mark" remains. The hand holds.'
+        def ask(key,task,data,shape):
+            self.assertEqual(shape["axes"][0]["quote"],("E1","E2"))
+            result=copy.deepcopy(GRAPH)
+            for item in result["axes"]+result["views"]:
+                item["quote"]="E2" if item["name"]=="Grip" else "E1"
+            return result
+        graph=ai.analyze("",{"1.1":text},CATALOG,{},lambda _:None,ask)
+        self.assertEqual(graph["views"][0]["quote"],'A "mark" remains.')
+        self.assertEqual(graph["axes"][1]["passage"],"1.1")
+
     def test_model_and_resume(self):
         self.assertEqual(ai.options(ai.MODEL,"low"),{"model":"gpt-6.3-astra","reasoning":{"effort":"low"}})
         self.assertEqual(ai.options("gpt-4.1-mini","auto"),{"model":"gpt-4.1-mini"})

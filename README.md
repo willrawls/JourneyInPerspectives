@@ -50,6 +50,12 @@ Mint points are words or two-word phrases extracted locally when you analyze a s
 
 **Y** creates your own perspective starting with the selected term. Add subjects with Tab and save with Enter. Use **O**, **P** and **C** to compare observers. The same source can bring different terms forward in each pane. Older analyses without a term index can be indexed by applying a new reading.
 
+## Across books
+
+**Ctrl+B** opens a side-by-side comparison. Use **Tab** to switch between links across dimensions, inherited perspectives and words or phrases in both active indexes. Up and Down browse pairs. Left and Right select a book. Enter visits the chosen point or compares both observers. Esc closes the comparison. Launch with `--connections` to open it immediately.
+
+Dimension links come from explicit analysis relationships. Perspective pairs show which earlier observer a later one builds on. Term counts refer to occurrences in each book. Association scores are normalized within each book, so equal scores need not reflect equal frequency. Only terms selected for both indexes appear here.
+
 ## Inside a point
 
 The application starts full screen on the map. Press **M** to stand inside your starting point, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.

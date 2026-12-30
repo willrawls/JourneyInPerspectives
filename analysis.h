@@ -129,11 +129,16 @@ inline Entry apply(World& w,const JsonObject& record){
         auto it=find(w.dimensions.begin(),w.dimensions.end(),related);
         check(it!=w.dimensions.end());
         int k=int(it-w.dimensions.begin());
+        auto& reasons=w.axisReasons[n.name];
+        reasons.clear();
+        if(w.aiAxes.contains(related))reasons[related]=L"The analysis identifies this as a related dimension.";
         S body=n.inside+L"\n";
         int primary=-1;
         for(auto link:a.GetNamedArray(L"links")){
             int j=w.id(link.GetObject().GetNamedString(L"target").c_str());
             check(i!=j);
+            if(w.aiAxes.contains(w.nodes[j].name))
+                reasons[w.nodes[j].name]=link.GetObject().GetNamedString(L"why",L"").c_str();
             body+=L"\n"+w.nodes[j].name+L"    "+S(link.GetObject().GetNamedString(L"why",L"").c_str());
             if(primary<0&&!seen.contains(w.nodes[j].name))primary=j;
             if(find(n.links.begin(),n.links.end(),j)==n.links.end()){
@@ -157,6 +162,7 @@ inline Entry apply(World& w,const JsonObject& record){
         check(!name.empty()&&seen.insert(name).second);
         int base=observer(w,v.GetNamedString(L"base").c_str());
         check(base>=0);
+        w.viewParents[name]=w.obs[base].name;
         vector<int> subjects;
         for(auto t:v.GetNamedArray(L"subjects"))subjects.push_back(w.id(t.GetString().c_str()));
         int id=observer(w,name);

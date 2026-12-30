@@ -85,7 +85,8 @@ struct World {
     vector<Observer> obs;
     map<S,int> ids;
     map<S,pair<S,int>> aiAxes;
-    map<S,S> aiViews;
+    map<S,S> aiViews,viewParents;
+    map<S,map<S,S>> axisReasons;
     struct Term {
         S source,word;
         int count=0;

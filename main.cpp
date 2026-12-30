@@ -5,14 +5,14 @@
 #include <shellapi.h>
 #include "perspectives.h"
 #include "art.h"
-#include "cruise.h"
+#include "connections.h"
 #include <functional>
 #include <sstream>
 
 enum Action {RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
-struct App: Cruise {
+struct App: Connections {
     Art art;
     filesystem::path personal;
     bool artOnly=false;
@@ -280,8 +280,8 @@ struct App: Cruise {
             auto folder=personal.parent_path()/L"PerspectiveSources"/path.stem()/L"Originals";
             filesystem::create_directories(folder);
             auto destination=folder/path.filename();
-            for(int index=2;filesystem::exists(destination)&&!filesystem::equivalent(destination,path);++index)
-                destination=folder/(path.stem().wstring()+L" ("+to_wstring(index)+L")"+path.extension().wstring());
+            for(int suffix=2;filesystem::exists(destination)&&!filesystem::equivalent(destination,path);++suffix)
+                destination=folder/(path.stem().wstring()+L" ("+to_wstring(suffix)+L")"+path.extension().wstring());
             if(!filesystem::exists(destination))filesystem::copy_file(path,destination);
             ofstream out(personal,ios::app);
             out<<winrt::to_string(j.Stringify())<<'\n';out.flush();check(bool(out));
@@ -361,6 +361,10 @@ struct App: Cruise {
         label(L"←  →   Browse       Enter   "+S(r.view>=0?L"Use perspective":L"Enter point")+
             L"       F8   Close       F6   Full reading",row(510,40),14,sky,true);
     }
+    void openConnections(){
+        collectPairs(world);
+        menu=10;dirty=true;
+    }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
         if(menu==9){
@@ -370,6 +374,35 @@ struct App: Cruise {
             return;
         }
         if(k=='N'&&GetKeyState(VK_CONTROL)<0&&menu!=5){if(!repeat)beginName();return;}
+        if(k=='B'&&GetKeyState(VK_CONTROL)<0&&menu!=5){
+            if(!repeat){if(menu==10)menu=0;else openConnections();}
+            return;
+        }
+        if(menu==10){
+            if(k==VK_ESCAPE)menu=0;
+            if(k==VK_TAB){kind=(kind+1)%3;index=0;}
+            if(k==VK_LEFT||k==VK_RIGHT)side=int(k==VK_RIGHT);
+            int count=int(pairs[kind].size());
+            if(!count)return;
+            if(k==VK_UP||k==VK_DOWN)index=(index+count+(k==VK_UP?-1:1))%count;
+            if(k==VK_RETURN&&!repeat){
+                const auto& pair=pairs[kind][index];
+                const auto& item=side?pair.right:pair.left;
+                menu=0;
+                if(item.view>=0){
+                    s.view=item.view;
+                    s.second=side?pair.left.view:pair.right.view;
+                    s.compare=true;selected=s.focus;
+                }else{
+                    int point=item.point;
+                    int axis=world.dimension(point);
+                    if(world.terms.contains(point))axis=world.dimension(node(point).links.front());
+                    s.weight[2]=1;enter(point);s.arrive(point);chooseAxis(axis);
+                    detail=true;s.compare=false;
+                }
+            }
+            return;
+        }
         if(k==VK_F9&&menu!=5){
             if(!repeat){
                 menu=menu==8?0:8;
@@ -992,6 +1025,7 @@ struct App: Cruise {
     }
     void popup(){
         if(!menu)return;
+        if(menu==10){compareBooks();return;}
         if(menu==9){nameDialog();return;}
         if(menu==8){directory(world,s,selected);return;}
         if(menu==7){readingCard();return;}
@@ -1019,7 +1053,7 @@ struct App: Cruise {
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
                 L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
                 L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
-                L"F8   Reading cards    F9   All axes    F1   Help    Esc   Close"};
+                L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close"};
             for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
@@ -1368,6 +1402,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(verifyBook){
             check(app.latest.point>=0);
             app.verifyPixels=true;
+            app.openConnections();
+            for(int category=0;category<3;category++){
+                app.kind=category;app.index=0;
+                app.draw();
+                if(!app.pairs[category].empty()){
+                    app.key(VK_DOWN);app.key(VK_RIGHT);app.draw();app.key(VK_RETURN);
+                    check(app.menu==0);app.draw();app.openConnections();
+                }
+            }
+            app.key(VK_ESCAPE);app.reset();
+            app.verifyPixels=true;
             app.key(VK_F7);
             check(app.s.focus==app.latest.point&&app.s.view==app.latest.view&&app.cruising);
             app.draw();
@@ -1420,6 +1465,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.openReading(app.latest);
             app.playing=S(args)==L"--latest --play"&&app.latest.point>=0;
         }
+        if(S(args)==L"--connections"){app.openReading(app.latest);app.openConnections();}
         if(askName)app.beginName();
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
