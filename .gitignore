@@ -17,3 +17,5 @@ PerspectiveSources/
 Journeys/
 *.jip
 *.jipack
+*.jipack.json
+*.journey.json

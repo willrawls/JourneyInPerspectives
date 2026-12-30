@@ -8,7 +8,7 @@ target_link_libraries(JourneyInPerspectives PRIVATE d3d11 d2d1 dwrite windowsapp
 set_target_properties(JourneyInPerspectives PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/universe.json" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/universe.json")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/sketch.txt" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/sketch.txt")
-foreach(asset interpret.py terms.py library.pyw library_key.py story.py sharing.py)
+foreach(asset interpret.py terms.py library.pyw library_key.py story.py sharing.py portable.py)
     file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/${asset}" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
 endforeach()
 enable_testing()

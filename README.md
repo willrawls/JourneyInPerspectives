@@ -10,7 +10,7 @@ Your point and **The Intelligence** link both ways, even when source terms fill 
 
 ## Share a library
 
-**Export** or **Ctrl+E** creates a local `.jipack`. Give this file to someone running the same version of Journey. The app does not upload it. The linked node sets, dimensions, weights, terms and perspectives travel together in creation order to keep replay IDs stable. Select individual journeys and reports, optionally include bookmarks and use **Review text** before exporting. **Clear** clears the recording and PDF selection. The network remains included.
+**Export** or **Ctrl+E** creates an indented UTF-8 `.journey.json` file. Give this file to someone running the same version of Journey. The app does not upload it. The linked node sets, dimensions, weights, terms and perspectives travel together in creation order to keep replay IDs stable. Select individual journeys and reports, optionally include bookmarks and use **Review text** before exporting. **Clear** clears the recording and PDF selection. The network remains included.
 
 Source files, raw text imports, the original photo, logs, credentials, settings and the explorer profile are excluded. A point may retain one short supporting sentence. Turn off supporting sentences to omit those excerpts. Names, interpretations, titles and text in chosen PDFs may still identify people. Report pages travel as printed text and positions. Import rebuilds the PDFs with local fonts so active PDF objects and embedded files never travel. Some decorative details may differ. Sharing requires Python 3.13+ with Tk. For PDFs install `pypdf` and `reportlab`.
 
@@ -26,6 +26,16 @@ Files live under `%LOCALAPPDATA%\JourneyInPerspectives\PerspectiveSources`.
 | `Imports\<id>` | An independent library with its own `PDFs` and `Journeys` |
 
 Existing reports stay where they were saved. Previously used folders are searched for Journey PDFs. Use **Add PDFs** for older reports elsewhere.
+
+### Read a shared file
+
+Open `.journey.json` in any text editor. JSON is standard. The `JourneyInPerspectives/2` data structure is specific to this app. Import also accepts the older `.jipack` ZIP layout. Export writes JSON only.
+
+- `contents` is a reader’s index of collections, routes and reports. It is rebuilt on export. Edits to this summary do not change a recording.
+- `reports` contains pages of printed text with named layout fields. `bookmarks` holds saved viewpoints.
+- `network` lists applied readings and perspectives in creation order. `names` maps the original index order to readable names. Keep these in order to preserve replay compatibility.
+- `journeys` groups visits by point and observer. The first frame of each visit gives its full state. Each later frame supplies only changes. `atMs` is elapsed time in milliseconds from the start of the recording. A missing field keeps its previous value. An empty `pivots` object clears all pivots.
+- `libraryId` is a decimal string so JSON editors preserve all 64 bits. Internal live recordings keep their original format.
 
 ## Interpret a step
 

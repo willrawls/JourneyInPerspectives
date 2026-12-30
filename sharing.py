@@ -1,7 +1,8 @@
 """Portable, source-free editions of Journey in Perspectives."""
 from datetime import datetime
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, is_zipfile
+from portable import Names, LINE
 import json
 import math
 import os
@@ -15,7 +16,8 @@ from interpret import read, extract
 
 APP = Path(__file__).with_name("JourneyInPerspectives.exe")
 LIMIT = 256 * 1024 * 1024
-FORMAT = "JourneyInPerspectives/1"
+LEGACY = "JourneyInPerspectives/1"
+FORMAT = "JourneyInPerspectives/2"
 
 def require(condition, message="Invalid or unsupported Journey package."):
     if not condition:
@@ -207,67 +209,97 @@ def validate(folder):
     proc=subprocess.run([str(APP),"--validate-pack="+folder.name],creationflags=subprocess.CREATE_NO_WINDOW,timeout=90)
     require(proc.returncode==0,"The graph or a recording does not match this version of Journey.")
 
+def unique_keys(pairs):
+    result=dict(pairs)
+    require(len(result)==len(pairs),"Duplicate field in Journey JSON.")
+    return result
+
+def read_package(path):
+    require(path.stat().st_size<=LIMIT)
+    if is_zipfile(path):
+        with ZipFile(path) as z:
+            entries=z.infolist()
+            require(len(entries)<=1001 and sum(i.file_size for i in entries)<=LIMIT)
+            require(z.getinfo("manifest.json").file_size<=32*1024**2)
+            data=json.loads(z.read("manifest.json"),object_pairs_hook=unique_keys)
+            require(data["format"]==LEGACY)
+            names=data["journeys"]
+            require(len(names)+1==len(entries) and len(set(z.namelist()))==len(entries))
+            recordings=[(name,z.read(f"journeys/{i}.jip")) for i,name in enumerate(names)]
+    else:
+        data=json.loads(path.read_text(encoding="utf-8-sig"),object_pairs_hook=unique_keys)
+        require(data["format"]==FORMAT,"Unsupported Journey JSON version.")
+        require(len(data["journeys"])<=1000)
+        names=Names(data["names"])
+        recordings=[]
+        for trip in data["journeys"]:
+            recordings.append((trip["name"],"".join(names.restore_journey(trip)).encode("ascii")))
+        data["bookmarks"]=names.restore_marks(data["bookmarks"])
+        for report in data["reports"]:
+            report["pages"]=[[[line[k] for k in LINE] for line in page] for page in report["pages"]]
+    return data,recordings
+
 def install(path,root,validator=validate,trial=False):
     folder=root/"Imports"/uuid.uuid4().hex
     folder.mkdir(parents=True)
     ready=False
     try:
-        with ZipFile(path) as z:
-            entries=z.infolist()
-            require(len(entries)<=1001 and sum(i.file_size for i in entries)<=LIMIT)
-            require(z.getinfo("manifest.json").file_size<=32*1024**2)
-            manifest=json.loads(z.read("manifest.json"))
-            require(manifest["format"]==FORMAT)
-            names=manifest["journeys"]
-            require(len(names)+1==len(entries) and len(set(z.namelist()))==len(entries))
-            rows=public_rows(manifest["network"],[],True)
-            require(len(rows)<=1000 and sum(len(r.get("terms",[]))+len(r.get("observations",[]))
-                                            +len(r.get("analysis",{}).get("axes",[])) for r in rows)<=12000)
-            with (folder/"observers.jsonl").open("x",encoding="utf-8") as f:
-                for row in rows:
-                    f.write(check_text(row).decode("utf-8")+"\n")
-            if names:
-                (folder/"Journeys").mkdir()
-            for i,name in enumerate(names):
-                blob=z.read(f"journeys/{i}.jip")
-                require(blob.startswith(b"JIP1 ") and re.fullmatch(rb"JIP1 [\d eE+.\r\n\t-]+",blob))
-                with (folder/"Journeys"/safe_name(name,".jip")).open("xb") as f:
-                    f.write(blob)
-            if manifest.get("bookmarks"):
-                marks=manifest["bookmarks"]
-                require(len(marks)<=16 and len(marks)%2==0 and all(len(x)<32768 and not any(c in x for c in "\r\n") for x in marks))
-                (folder/"views.txt").write_text("\n".join(marks)+"\n",encoding="utf-8")
-            validator(folder)
-            for item in manifest["reports"]:
-                where=folder/"PDFs"
-                where.mkdir(exist_ok=True)
-                dest=where/safe_name(item["name"],".pdf")
-                require(not dest.exists())
-                print_pages(dest,item["pages"])
-            if not trial:
-                (folder/"edition.json").write_text(json.dumps({"name":path.stem}),encoding="utf-8")
+        manifest,recordings=read_package(path)
+        rows=public_rows(manifest["network"],[],True)
+        require(len(rows)<=1000 and sum(len(r.get("terms",[]))+len(r.get("observations",[]))
+                                        +len(r.get("analysis",{}).get("axes",[])) for r in rows)<=12000)
+        with (folder/"observers.jsonl").open("x",encoding="utf-8") as f:
+            for row in rows:
+                f.write(check_text(row).decode("utf-8")+"\n")
+        if recordings:
+            (folder/"Journeys").mkdir()
+        for name,blob in recordings:
+            require(blob.startswith(b"JIP1 ") and re.fullmatch(rb"JIP1 [\d eE+.\r\n\t-]+",blob))
+            with (folder/"Journeys"/safe_name(name,".jip")).open("xb") as f:
+                f.write(blob)
+        if manifest.get("bookmarks"):
+            marks=manifest["bookmarks"]
+            require(len(marks)<=16 and len(marks)%2==0 and all(len(x)<32768 and not any(c in x for c in "\r\n") for x in marks))
+            (folder/"views.txt").write_text("\n".join(marks)+"\n",encoding="utf-8")
+        validator(folder)
+        for item in manifest["reports"]:
+            where=folder/"PDFs"
+            where.mkdir(exist_ok=True)
+            dest=where/safe_name(item["name"],".pdf")
+            require(not dest.exists())
+            print_pages(dest,item["pages"])
+        if not trial:
+            (folder/"edition.json").write_text(json.dumps({"name":path.stem}),encoding="utf-8")
         ready=True
         return folder
     finally:
         if trial or not ready:
             shutil.rmtree(folder)
 
-def publish(home,root,manual,recordings,reports,evidence=True,bookmarks=True,validator=validate):
+def publish(home,root,manual,recordings,reports,evidence=True,bookmarks=True,validator=validate,tables=None):
     out=root/"Exports"
     out.mkdir(parents=True,exist_ok=True)
-    dest=out/datetime.now().strftime("Journey %Y-%m-%d %H%M%S-%f.jipack")
+    dest=out/datetime.now().strftime("Journey %Y-%m-%d %H%M%S-%f.journey.json")
     tmp=dest.with_suffix(".part")
     marks=home/"views.txt"
-    data=dict(format=FORMAT,network=journal(home,manual,evidence),
-              journeys=[p.name for p in recordings],
-              bookmarks=marks.read_text(encoding="utf-8").splitlines() if bookmarks and marks.exists() else [],
-              reports=[dict(name=p.name,pages=pages(p)) for p in reports])
+    names=Names(tables or {})
+    require(all(p.is_file() and not p.is_symlink() for p in recordings))
+    require(sum(p.stat().st_size for p in recordings)<=LIMIT)
+    network=journal(home,manual,evidence)
+    journeys=[names.journey(p) for p in recordings]
+    contents=dict(collections=list(dict.fromkeys(r["collection"] for r in network if "collection" in r)),
+                  routes=[dict(title=Path(j["name"]).stem,
+                               stops=[f"{v['observer']} → {v['point']}" for v in j["visits"]]) for j in journeys],
+                  reports=[p.name for p in reports])
+    data=dict(format=FORMAT,contents=contents,
+              reports=[dict(name=p.name,pages=[[dict(zip(LINE,line)) for line in page] for page in pages(p)]) for p in reports],
+              bookmarks=names.bookmarks(marks.read_text(encoding="utf-8").splitlines()) if bookmarks and marks.exists() else [],
+              network=network,names=names.tables,journeys=journeys)
+    check_text(data)
     try:
-        with ZipFile(tmp,"x",ZIP_DEFLATED) as z:
-            z.writestr("manifest.json",check_text(data))
-            for i,p in enumerate(recordings):
-                require(p.is_file() and not p.is_symlink() and p.stat().st_size<=LIMIT)
-                z.writestr(f"journeys/{i}.jip",p.read_bytes())
+        with tmp.open("x",encoding="utf-8",newline="\n") as f:
+            json.dump(data,f,ensure_ascii=False,indent=2,allow_nan=False)
+            f.write("\n")
         install(tmp,root,validator,trial=True)
         tmp.rename(dest)
         return dest
@@ -294,7 +326,8 @@ def main(mode,session):
     from tkinter.scrolledtext import ScrolledText
     home=session.parent
     root=Path(os.environ["LOCALAPPDATA"])/"JourneyInPerspectives"/"PerspectiveSources"
-    manual=read(session)
+    info=read(session)
+    manual=info["observations"]
     session.unlink()
     win=tk.Tk()
     win.title("Export a Journey package" if mode=="export" else "Import and open libraries")
@@ -322,7 +355,7 @@ def main(mode,session):
     def button(text,action):
         ttk.Button(actions,text=text,command=action).pack(side="left",padx=4)
     if mode=="export":
-        label("Export a copy to share",True)
+        label("Export a readable JSON copy",True)
         label("All linked node sets, dimensions and perspectives travel together to keep replay IDs intact. Click recordings and reports below to include or remove them. Reports can contain names and quoted text.")
         evidence=tk.BooleanVar(value=True)
         marks=tk.BooleanVar(value=False)
@@ -369,7 +402,7 @@ def main(mode,session):
         def export():
             if not messagebox.askokcancel("Export package", f"Include the complete linked graph, {len(selected('.jip'))} recordings and {len(selected('.pdf'))} reports?\n\nReports keep their printed text, including any personal names and quotations. Review the text before sharing.",parent=win):
                 return
-            dest=publish(home,root,manual,selected(".jip"),selected(".pdf"),evidence.get(),marks.get())
+            dest=publish(home,root,manual,selected(".jip"),selected(".pdf"),evidence.get(),marks.get(),tables=info["names"])
             if messagebox.askyesno("Export saved",f"{dest}\n\nShow the package in Explorer?",parent=win):
                 os.startfile(dest.parent)
             win.destroy()
@@ -377,10 +410,10 @@ def main(mode,session):
         button("Add PDFs…",more)
         button("Select all",lambda:items.select_set(0,"end"))
         button("Clear",lambda:items.select_clear(0,"end"))
-        button("Export package",export)
+        button("Export JSON",export)
     else:
         label("Imported libraries",True)
-        label("Choose a .jipack file to install a separate copy, or reopen a library below. Your personal network and recordings stay in place.")
+        label("Choose a Journey JSON or older .jipack file to install a separate copy, or reopen a library below. Your personal network and recordings stay in place.")
         items=listing(False)
         libraries=[]
         for f in sorted((root/"Imports").glob("*/edition.json"),key=lambda p:p.stat().st_mtime,reverse=True):
@@ -398,7 +431,7 @@ def main(mode,session):
         def pick():
             filename=filedialog.askopenfilename(parent=win,title="Open a Journey package",
                 initialdir=root/"Exports" if (root/"Exports").is_dir() else Path.home()/"Downloads",
-                filetypes=[("Journey package","*.jipack")])
+                filetypes=[("Journey files",("*.json","*.jipack"))])
             if filename:
                 folder=install(Path(filename),root)
                 items.insert(0,Path(filename).stem+"    ·    "+str(len(list((folder/"PDFs").glob("*.pdf"))))+" PDFs")

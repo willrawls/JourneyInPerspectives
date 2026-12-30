@@ -47,7 +47,7 @@ inline constexpr Topic guide[]={
      L"Click Interpret or press Ctrl+I. Check the path and approve the request. The four-page PDF opens automatically. In a replay the journey pauses while you read.",
      L"Read the story, my interpretation and the analysis. The final page asks what might change the reading. Try its experiment and compare the result through a second observer."},
     {L"Export and import",
-     L"Share your linked network and selected replays or stories in a .jipack file. Original files, credentials, settings and your sketch photo stay on your device.",
+     L"Share your linked network and selected replays or stories in a readable .journey.json file. Original files, credentials, settings and your sketch photo stay on your device.",
      L"Ctrl+E opens Export. Select recordings and PDFs. Review the text for names and quotations, then save to Exports. Ctrl+O opens Import. Choose a package or reopen an installed library.",
      L"Imported libraries open in a separate window. Choose Show PDFs in Import to read the shared stories. Sharing never uploads the package."},
     {L"The original sketch",

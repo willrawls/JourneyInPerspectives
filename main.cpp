@@ -591,16 +591,27 @@ struct App: Connections {
             wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
             auto dir=filesystem::path(exe).parent_path();
             auto info=personal.parent_path()/(L"share-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
-            winrt::Windows::Data::Json::JsonArray observations;
+            using namespace winrt::Windows::Data::Json;
+            JsonArray observations;
+            JsonObject sessionInfo,names;
             if(exporting){
                 World graph;graph.load(dir/L"universe.json");
                 auto prior=latest;
                 try{loadObservers(graph,personal,true,&observations);}
                 catch(...){latest=prior;throw;}
                 latest=prior;
+                JsonArray nodes,observers,dimensions;
+                for(auto& n:graph.nodes)nodes.Append(JsonValue::CreateStringValue(n.name));
+                for(auto& o:graph.obs)observers.Append(JsonValue::CreateStringValue(o.name));
+                for(auto& d:graph.dimensions)dimensions.Append(JsonValue::CreateStringValue(d));
+                names.SetNamedValue(L"nodes",nodes);
+                names.SetNamedValue(L"observers",observers);
+                names.SetNamedValue(L"dimensions",dimensions);
             }
+            sessionInfo.SetNamedValue(L"names",names);
+            sessionInfo.SetNamedValue(L"observations",observations);
             ofstream out(info,ios::binary);
-            out<<winrt::to_string(observations.Stringify());out.close();check(bool(out));
+            out<<winrt::to_string(sessionInfo.Stringify());out.close();check(bool(out));
             S args=L"\""+(dir/L"sharing.py").wstring()+L"\" "+(exporting?L"export":L"import")+L" \""+info.wstring()+L"\"";
             check(INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),dir.c_str(),SW_SHOWNORMAL))>32);
         }catch(...){

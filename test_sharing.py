@@ -26,12 +26,12 @@ class SharingTests(unittest.TestCase):
 
     def test_allowlist_and_isolated_install(self):
         path = sharing.publish(self.home,self.root,[],[],[],validator=lambda f:None)
-        with ZipFile(path) as z:
-            self.assertEqual(z.namelist(), ["manifest.json"])
-            text=z.read("manifest.json").decode()
-            self.assertIn("One test works.", text)
-            for excluded in ("private data","private.txt","Not for distribution","Personal profile","Private setting"):
-                self.assertNotIn(excluded,text)
+        text=path.read_text(encoding="utf-8")
+        self.assertTrue(path.name.endswith(".journey.json"))
+        self.assertIn('\n  "format":', text)
+        self.assertIn("One test works.", text)
+        for excluded in ("private data","private.txt","Not for distribution","Personal profile","Private setting"):
+            self.assertNotIn(excluded,text)
         folders = [sharing.install(path,self.root,lambda f:None) for _ in range(2)]
         self.assertNotEqual(*folders)
         self.assertFalse((folders[0]/"PerspectiveSources").exists())
@@ -58,7 +58,7 @@ class SharingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 sharing.safe_name(name,".jip")
         with ZipFile(path,"w") as z:
-            z.writestr("manifest.json",json.dumps(dict(format=sharing.FORMAT,journeys=[],network=[],reports=[])))
+            z.writestr("manifest.json",json.dumps(dict(format=sharing.LEGACY,journeys=[],network=[],reports=[])))
             z.writestr("../unexpected.txt","secret")
         with self.assertRaises(ValueError):
             sharing.install(path,self.root,lambda f:None)
@@ -72,7 +72,40 @@ class SharingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sharing.publish(self.home,self.root,[],[path],[],validator=reject)
         for sub in ("Imports","Exports"):
-            self.assertFalse(list((self.root/sub).iterdir()))
+            self.assertFalse(list((self.root/sub).glob("*")))
+
+    def test_legacy_archive(self):
+        old=self.home/"legacy.jipack"
+        with ZipFile(old,"w") as z:
+            z.writestr("manifest.json",json.dumps(dict(format=sharing.LEGACY,network=self.rows,
+                                                       journeys=["Trip.jip"],reports=[])))
+            z.writestr("journeys/0.jip",b"JIP1 1 1 1 1 1 1\n")
+        folder=sharing.install(old,self.root,lambda f:None)
+        self.assertTrue((folder/"Journeys"/"Trip.jip").exists())
+
+    def test_named_replay_and_bookmarks(self):
+        path=self.home/"Trip.jip"
+        frames="0 0 1 0 2 0 1 1 0 0 0 0 1 0 0 0 0 0 0 -1 1 1 0 0 -1 0 0 0 1 1 1 1 1 1 0.8 1 0.75 1 0 0.25"
+        path.write_text("JIP1 2 2 1 18446744073709551610 100 1\n"+frames+"\n"+
+                        "50 "+frames[2:]+"\n100 1 "+frames[4:]+"\n",encoding="ascii")
+        tables=dict(nodes=["You","Café"],observers=["You","Atlas"],dimensions=["Time"])
+        (self.home/"views.txt").write_text("Café\n1 0 0 2 1 0.8 1 0.75 0 0 0 1 0 0 0 0 1 -1 0 0 0.25\n",encoding="utf-8")
+        package=sharing.publish(self.home,self.root,[],[path],[],validator=lambda f:None,tables=tables)
+        text=package.read_text(encoding="utf-8")
+        self.assertIn("Café",text)
+        data=json.loads(text)
+        trip=data["journeys"][0]
+        self.assertEqual(data["contents"]["routes"][0]["stops"],["Atlas → You","Atlas → Café"])
+        self.assertEqual(trip["visits"][0]["frames"][0]["space"],"Informational")
+        self.assertEqual([v["point"] for v in trip["visits"]],["You","Café"])
+        self.assertEqual(trip["visits"][0]["observer"],"Atlas")
+        self.assertEqual(trip["visits"][0]["frames"][1],dict(atMs=50))
+        self.assertEqual(data["bookmarks"][0]["pivots"],{"Time":0.25})
+        folder=sharing.install(package,self.root,lambda f:None)
+        self.assertEqual(sharing.Names(tables).journey(folder/"Journeys"/path.name),trip)
+        self.assertEqual(sharing.Names(tables).bookmarks((folder/"views.txt").read_text(encoding="utf-8").splitlines()),data["bookmarks"])
+        with self.assertRaises(ValueError):
+            sharing.unique_keys([("time",0),("time",1)])
 
     def test_report_roundtrip(self):
         path=self.home/"Journey Story.pdf"
