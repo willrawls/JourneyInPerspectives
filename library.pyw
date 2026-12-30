@@ -226,7 +226,10 @@ class Library:
                     entry=json.loads(line)
                 except ValueError:
                     continue
-                if entry.get("collection")==self.folder.name:
+                # Term-only updates share the collection name but are not readings.
+                if not isinstance(entry,dict) or entry.get("collection")!=self.folder.name:
+                    continue
+                if isinstance(entry.get("analysis"),dict):
                     self.history.append(entry)
                     self.prior=entry["analysis"]
                     prior_files=entry.get("files","")

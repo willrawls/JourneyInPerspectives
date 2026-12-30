@@ -101,11 +101,23 @@ class Tests(unittest.TestCase):
             library.refresh("Example")
             import json
             journal=Path(tmp)/"observers.jsonl"
-            journal.write_text(json.dumps(dict(collection="Example",analysis=GRAPH))+"\n",encoding="utf-8")
+            passes=[dict(collection="Example",analysis=dict(GRAPH,summary=f"Reading {i}"))
+                    for i in range(1,4)]
+            index=dict(collection="Example",terms=[{"term":"imprint"}])
+            rows=[*passes,index,index]
+            journal.write_text("".join(json.dumps(row)+"\n" for row in rows),encoding="utf-8")
             library.refresh("Example")
-            self.assertEqual(library.passes.get(),"Pass 1")
+            self.assertEqual(library.passes.get(),"Pass 3")
+            self.assertEqual(library.history,passes)
+            self.assertEqual(library.prior["summary"],"Reading 3")
+            library.passes.current(0)
             library.inspect()
             self.assertIn("A mark remains",library.text.get("1.0","end"))
+            journal.write_text(json.dumps(index)+"\n",encoding="utf-8")
+            library.refresh("Example")
+            self.assertEqual(library.history,[])
+            self.assertEqual(library.prior,{})
+            self.assertIn("Ready for a first reading",library.text.get("1.0","end"))
             library.draft=GRAPH
             library.commit()
             self.assertEqual(ai.read(session.with_suffix(".result"))["analysis"],GRAPH)
