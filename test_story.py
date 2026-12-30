@@ -37,6 +37,37 @@ class StoryTests(unittest.TestCase):
             self.assertEqual(data["crossSourceLinks"][1]["targetMeaning"], "new")
             self.assertEqual(story.context(home, dict(observer="Atlas"))["collection"], "Second")
 
+    def test_local_field_guide_has_all_screens_and_controls(self):
+        import re
+        import field_guide
+        base = Path(__file__).parent
+        guide, shortcuts = (base/"guide.h").read_text(encoding="utf-8").split("inline constexpr const wchar_t* shortcuts")
+        fields = re.findall('L"([^"]*)"',guide)
+        topics = [fields[i:i+4] for i in range(0,len(fields),4)]
+        lines = re.findall('L"([^"]*)"',shortcuts)
+        with TemporaryDirectory() as folder:
+            home = Path(folder)
+            collection = home/"PerspectiveSources"/"Test"
+            (collection/"Originals").mkdir(parents=True)
+            session = home/"guide.json"
+            story.save(session,dict(kind="guide",collection="Test",topics=topics,shortcuts=lines))
+            with patch("story.init_log"), patch("story.request") as api, patch("os.startfile") as opener, patch("tkinter.messagebox.showerror") as error:
+                story.main(session)
+                api.assert_not_called()
+                error.assert_not_called()
+                pdf = next((collection/"PDFs").glob("Journey Field Guide*.pdf"))
+                opener.assert_called_once_with(pdf)
+            reader = PdfReader(pdf)
+            table = field_guide.Controls()
+            table.feed((base/"Controls.html").read_text(encoding="utf-8-sig"))
+            self.assertEqual(len(reader.outline),len(topics)+len(table.groups))
+            content = "".join("".join(page.extract_text().split()) for page in reader.pages)
+            expected = lines+[field for topic in topics for field in topic]
+            expected.extend(cell for _,rows in table.groups for row in rows for cell in row)
+            for value in expected:
+                if "".join(value.split()) not in content:
+                    self.fail("Missing field: "+ascii(value))
+
     def test_folder_save_and_open(self):
         import os
         from contextlib import ExitStack

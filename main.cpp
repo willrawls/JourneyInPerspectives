@@ -36,7 +36,7 @@ static winrt::fire_and_forget requestPin(HWND window){
     if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
 }
 
-enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ControlsTable,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,EditProfile,DeleteProfile,SelectionPage,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ControlsTable,GuidePdf,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,EditProfile,DeleteProfile,SelectionPage,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -435,6 +435,7 @@ struct App: Connections {
         case Drift:ambient=!ambient;break;
         case Trails:trails=!trails;break;
         case Help:helpIndex=0;menu=old==3?0:3;break;
+        case GuidePdf:menu=3;launchPdf(guideData());break;
         case ControlsTable:menu=3;showControls();break;
         case HelpTopic:helpIndex=i;menu=3;break;
         case Prompt:previewPrompt();break;
@@ -973,6 +974,23 @@ struct App: Connections {
     void openConnections(){
         collectPairs(world);
         menu=10;dirty=true;
+    }
+    winrt::Windows::Data::Json::JsonObject guideData()const{
+        using namespace winrt::Windows::Data::Json;
+        JsonObject data;
+        data.SetNamedValue(L"kind",JsonValue::CreateStringValue(L"guide"));
+        data.SetNamedValue(L"collection",JsonValue::CreateStringValue(activeCollection));
+        JsonArray sections,summary;
+        for(auto& topic:guide){
+            JsonArray fields;
+            for(auto text:{topic.title,topic.purpose,topic.controls,topic.tryIt})
+                fields.Append(JsonValue::CreateStringValue(text));
+            sections.Append(fields);
+        }
+        for(auto text:shortcuts)summary.Append(JsonValue::CreateStringValue(text));
+        data.SetNamedValue(L"topics",sections);
+        data.SetNamedValue(L"shortcuts",summary);
+        return data;
     }
     void showControls(){
         wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
@@ -1777,8 +1795,9 @@ struct App: Connections {
             line({x+212,y+16},{x+212,y+520},edge);
             x+=212;
             auto& topic=guide[helpIndex];
-            label(topic.title,{x+25,y+8,x+350,y+58},23,white,true);
-            button({x+360,y+12,x+539,y+49},L"All controls   F12",ControlsTable,true);
+            label(topic.title,{x+25,y+8,x+308,y+58},22,white,true);
+            button({x+313,y+12,x+465,y+49},L"All controls   F12",ControlsTable,true);
+            button({x+473,y+12,x+539,y+49},L"PDF",GuidePdf);
             if(helpIndex){
                 label(topic.purpose,{x+25,y+74,x+535,y+193},17,white,false,false,true);
                 label(L"HOW TO USE IT",{x+25,y+199,x+535,y+229},13,sky,true);
@@ -1787,26 +1806,7 @@ struct App: Connections {
                 label(topic.tryIt,{x+25,y+409,x+535,y+520},16,white,false,false,true);
                 return;
             }
-            const wchar_t* lines[]={
-                L"TRAVEL AND CAMERA",
-                L"← →   Select     ↑ ↓ or PgUp / PgDn   Approach / retreat     Enter   Visit",
-                L"Shift + arrows   Look     Shift + PgUp / PgDn   Zoom     R   Recenter",
-                L"WASD   Move     Q / E   Down / up     End   Follow     Shift+Home   Turn",
-                L"Backspace   Back     Shift+Backspace   Forward     Home   Start     B   Marks",
-                L"VIEW AND TIME",
-                L"O / P   Observers     C   Compare     Ctrl+P   New observer     Ctrl+N   Name",
-                L"M   Map     N   Details     H   Panels     U   Art only     F11   Full screen",
-                L"Space   Play     , / .   Step     F   Speed     T   Trails     Ctrl+Space   Drift",
-                L"Ctrl+M   Bing pictures    Ctrl+D   Artwork    Ctrl+G   Originals    F2   Sketch    F5   Photo",
-                L"DIMENSIONS AND SOURCES",
-                L"Ctrl+K   Cruise     Ctrl+A   Axes     Z / X   Banks     Shift   Reverse pivot",
-                L"Ctrl+1–4   Space     Ctrl+[ / ]   Influence     Shift+Enter   Visit cruise axis",
-                L"Ctrl+C   Collections     Ctrl+T   Text     F7   Selected     Ctrl+F   Evidence",
-                L"Ctrl+B   Across books     Ctrl+Shift+P   Chat prompt     F6   Library",
-                L"JOURNEYS AND FILES",
-                L"Ctrl+R   Record / stop     Ctrl+J or F10   Journeys     Esc   Cancel / close",
-                L"Ctrl+S   Story     Ctrl+I   Interpret     Ctrl+E   Export     Ctrl+O   Import"};
-            for(auto text:lines){
+            for(auto text:shortcuts){
                 bool section=S(text).find(L"  ")==S::npos;
                 y+=25;label(text,{x+25,y+31,x+545,y+57},section?12:13,section?sky:white,section);
             }
@@ -1952,7 +1952,14 @@ struct App: Connections {
         auto original=personal;personal=dir/L"test.jsonl";
         home();testMouse();testEditors(dir);home();draw();
         key(VK_F1);
-        for(int i=0;i<int(size(guide));i++){check(menu==3&&helpIndex==i);draw();key(VK_DOWN);}
+        for(int i=0;i<int(size(guide));i++){
+            check(menu==3&&helpIndex==i);draw();
+            check(any_of(hits.begin(),hits.end(),[](auto h){return h.action==GuidePdf;}));
+            key(VK_DOWN);
+        }
+        auto booklet=guideData();
+        check(booklet.GetNamedArray(L"topics").Size()==size(guide));
+        check(booklet.GetNamedArray(L"shortcuts").Size()==size(shortcuts));
         key(VK_ESCAPE);draw();
         int root=s.focus;
         for(Action cmd:{Prompt,Collections})check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==cmd;}));

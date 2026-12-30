@@ -55,3 +55,23 @@ inline constexpr Topic guide[]={
      L"F2 opens the sketch. Choose a square photo on first use. Use arrows and Enter or press 1 for Relation, 2 for Paper, 3 for Feeling or 4 for Drawing.",
      L"In Drawing, F5 switches between the source photo and its illustration. Use Home to return to your own perspective."}
 };
+
+inline constexpr const wchar_t* shortcuts[]={
+    L"TRAVEL AND CAMERA",
+    L"← →   Select     ↑ ↓ or PgUp / PgDn   Approach / retreat     Enter   Visit",
+    L"Shift + arrows   Look     Shift + PgUp / PgDn   Zoom     R   Recenter",
+    L"WASD   Move     Q / E   Down / up     End   Follow     Shift+Home   Turn",
+    L"Backspace   Back     Shift+Backspace   Forward     Home   Start     B   Marks",
+    L"VIEW AND TIME",
+    L"O / P   Observers     C   Compare     Ctrl+P   New observer     Ctrl+N   Name",
+    L"M   Map     N   Details     H   Panels     U   Art only     F11   Full screen",
+    L"Space   Play     , / .   Step     F   Speed     T   Trails     Ctrl+Space   Drift",
+    L"Ctrl+M   Bing pictures    Ctrl+D   Artwork    Ctrl+G   Originals    F2   Sketch    F5   Photo",
+    L"DIMENSIONS AND SOURCES",
+    L"Ctrl+K   Cruise     Ctrl+A   Axes     Z / X   Banks     Shift   Reverse pivot",
+    L"Ctrl+1–4   Space     Ctrl+[ / ]   Influence     Shift+Enter   Visit cruise axis",
+    L"Ctrl+C   Collections     Ctrl+T   Text     F7   Selected     Ctrl+F   Evidence",
+    L"Ctrl+B   Across books     Ctrl+Shift+P   Chat prompt     F6   Library",
+    L"JOURNEYS AND FILES",
+    L"Ctrl+R   Record / stop     Ctrl+J or F10   Journeys     Esc   Cancel / close",
+    L"Ctrl+S   Story     Ctrl+I   Interpret     Ctrl+E   Export     Ctrl+O   Import"};

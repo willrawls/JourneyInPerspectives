@@ -2,6 +2,10 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick your own perspective, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## Offline help PDF
+
+Press **F1** and click **PDF** beside **All controls**. Journey saves and opens a timestamped field guide with clickable contents, bookmarks, every help topic and the full controls reference. It uses the active collection's PDFs folder or the library PDFs folder when no collection is selected. No network connection or API key is required.
+
 ## Windows installer
 
 [Download the latest x64 installer](https://alreadyhere.training/journeys/latest) and run it on Windows 10 or 11. Setup installs for your account and always adds Journey in Perspectives to Start. Choose the desktop shortcut and taskbar request independently. Windows controls pinning. If the prompt is unavailable, right-click the running app on the taskbar.

@@ -302,6 +302,19 @@ def main(session):
     try:
         selection = read(session)
         session.unlink()
+        if selection.get("kind") == "guide":
+            from field_guide import write_guide
+            label = "Field guide"
+            folder = pdf_folder(home, selection)
+            folder.mkdir(exist_ok=True, parents=True)
+            if folder.is_symlink() or folder.is_junction():
+                raise ValueError("The PDF folder must be a local directory.")
+            result = write_guide(folder, selection)
+            try:
+                os.startfile(result)
+            except OSError:
+                messagebox.showinfo(label, f"Open this file with your PDF reader.\n{result}", parent=root)
+            return
         view = selection.get("kind") == "view"
         journey = selection.get("kind") == "journey"
         label = "Interpret journey" if journey else "Interpret" if view else "Story"
