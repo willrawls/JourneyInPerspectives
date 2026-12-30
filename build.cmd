@@ -8,7 +8,7 @@ set "out=build"
 if /i "%~1"=="preview" set "out=build\preview"
 if not exist %out% mkdir %out%
 rc /nologo /fo %out%\Journey.res Journey.rc || exit /b 1
-for %%f in (Journey.ico interpret.py terms.py library.pyw library_key.py story.py) do copy /y %%f %out%\ >nul || exit /b 1
+for %%f in (Journey.ico interpret.py terms.py library.pyw library_key.py story.py sharing.py) do copy /y %%f %out%\ >nul || exit /b 1
 cl /nologo /std:c++20 /EHsc /utf-8 /W4 /O2 /MT /DUNICODE /D_UNICODE /Fo:%out%\ /Fe:%out%\JourneyInPerspectives.exe main.cpp %out%\Journey.res /link /SUBSYSTEM:WINDOWS user32.lib shell32.lib comdlg32.lib d3d11.lib d2d1.lib dwrite.lib windowsapp.lib windowscodecs.lib d3dcompiler.lib ole32.lib dxgi.lib || exit /b 1
 copy /y sketch.txt %out%\ >nul || exit /b 1
 copy /y universe.json %out%\ >nul || exit /b 1

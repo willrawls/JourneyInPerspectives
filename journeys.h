@@ -102,7 +102,7 @@ struct Journeys {
     void open(const Path& file,const World& w){
         in.open(file,ios::binary);
         string tag;uint64_t id;int last;
-        check((in>>tag>>nodes>>views>>axisCount>>id>>duration>>last>>nextAt)&&tag=="JIP1"&&id==identity(w)&&nextAt==0);
+        check((in>>tag>>nodes>>views>>axisCount>>id>>duration>>last>>nextAt)&&tag=="JIP1"&&id==identity(w)&&nextAt==0&&duration<~0ull);
         next.read(in,nodes,views,axisCount);
         stamp=0;paused=false;previousFocus=currentFocus=-1;
     }

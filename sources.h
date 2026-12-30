@@ -22,13 +22,21 @@ inline JsonObject record(const S& text,const S& parent,const S& anchor){
     return j;
 }
 // Apply to a working copy. Allocate all names before resolving forward references.
-inline int apply(World& w,const JsonObject& j){
+inline int apply(World& w,const JsonObject& j,JsonArray* publication=nullptr){
     int anchor=w.id(j.GetNamedString(L"anchor").c_str());
     S base=j.GetNamedString(L"base").c_str();
     auto parent=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==World::keyName(base);});
     check(parent!=w.obs.end());
     int view=int(parent-w.obs.begin()),first=int(w.nodes.size()),axis=w.count();
-    wistringstream input(j.GetNamedString(L"source").c_str());
+    bool shared=j.HasKey(L"observations");
+    S text;
+    if(shared){
+        for(auto row:j.GetNamedArray(L"observations")){
+            auto item=row.GetObject();
+            text+=S(item.GetNamedString(L"title").c_str())+L"|"+item.GetNamedString(L"description").c_str()+L"\n";
+        }
+    }else text=j.GetNamedString(L"source").c_str();
+    wistringstream input(text);
     S line;
     vector<S> texts;
     while(getline(input,line)){
@@ -55,9 +63,18 @@ inline int apply(World& w,const JsonObject& j){
     check(!texts.empty());
     int total=int(w.nodes.size());
     for(auto& n:w.nodes)n.c.resize(w.count(),.5f);
+    JsonArray published;
     for(int i=first;i<total;i++){
         auto& node=w.nodes[i];
-        auto mentions=[&](const S& name){return texts[i-first].find(words(name))!=S::npos;};
+        set<S> named;
+        if(shared)for(auto tag:j.GetNamedArray(L"observations").GetObjectAt(i-first).GetNamedArray(L"mentions"))
+            named.insert(tag.GetString().c_str());
+        auto mentions=[&](const S& name){
+            if(shared)return named.contains(name);
+            bool found=texts[i-first].find(words(name))!=S::npos;
+            if(found&&publication)named.insert(name);
+            return found;
+        };
         auto link=[&](int k){
             if(k==i||find(node.links.begin(),node.links.end(),k)!=node.links.end())return;
             node.links.push_back(k);
@@ -77,7 +94,15 @@ inline int apply(World& w,const JsonObject& j){
             node.c[k]=.5f*(w.nodes[anchor].c[k]+w.nodes[primary].c[k]);
             if(mentions(w.dimensions[k]))node.c[k]=1;
         }
+        if(publication){
+            JsonObject item;JsonArray tags;
+            for(auto& tag:named)tags.Append(JsonValue::CreateStringValue(tag));
+            item.SetNamedValue(L"title",JsonValue::CreateStringValue(node.name));
+            item.SetNamedValue(L"mentions",tags);
+            published.Append(item);
+        }
     }
+    if(publication)publication->Append(published);
     // Shared subjects connect observations even when neither names the other.
     for(int i=first;i<total;i++){
         auto& n=w.nodes[i];

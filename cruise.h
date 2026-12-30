@@ -40,7 +40,7 @@ struct Cruise:Perspectives {
     void instruments(const World& world,const State& state,int selected,float l,float b){
         auto values=state.live(world,selected,state.view);
         float step=min(33.f,(H-244)/16);
-        label(L"AXIS CRUISE   /   F4 EXIT",{l,66,b,90},13,sky,true);
+        label(L"CRUISE   /   Ctrl+K or F4",{l,66,b,90},13,sky,true);
         label(L"Z   ‹    "+to_wstring(bankStart+1)+L" – "+to_wstring(nextBank(world.count()))+
               L"  of  "+to_wstring(world.count())+L"    ›   X",{l,90,b,114},14,white,true);
         label(world.title(selected)+L"   /   "+world.observerTitle(state.view),{l,115,b,137},12,gold,true);
@@ -67,7 +67,7 @@ struct Cruise:Perspectives {
         S info=L"Hold to pivot   ·   Shift reverses";
         if(lastAxis>=0&&lastAxis<world.count()&&state.pivots.contains(lastAxis))
             info=world.dimensions[lastAxis]+L"   pivot "+to_wstring(lround(state.pivots.at(lastAxis)*57.29578f))+L"°";
-        label(info+L"\nF9   All axes     F6   AI library\nF8   Read evidence     R   Reset",{l,y,b,y+70},13,gold,false,false,true);
+        label(info+L"\nCtrl+A   Axes    Ctrl+L   Library\nCtrl+F   Evidence     R   Reset",{l,y,b,y+70},13,gold,false,false,true);
     }
     // Fixed angular slots make the full set easy to track as values change.
     // The neutral ring separates negative (inward) and positive (outward).

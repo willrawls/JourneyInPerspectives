@@ -12,7 +12,7 @@ struct Perspectives:Panorama {
         return name!=L"William"&&name.find_first_not_of(L" ")!=S::npos&&none_of(w.obs.begin(),w.obs.end(),
             [&](auto& o){return _wcsicmp(name.c_str(),o.name.c_str())==0;});
     }
-    void loadObservers(World& w,const filesystem::path& path){
+    void loadObservers(World& w,const filesystem::path& path,bool strict=false,winrt::Windows::Data::Json::JsonArray* publication=nullptr){
         ifstream input(path);
         string row;
         while(getline(input,row)){
@@ -29,20 +29,21 @@ struct Perspectives:Panorama {
                     analysis::attachTerms(next,j);
                     w=move(next);continue;
                 }
-                if(j.HasKey(L"source")){
+                if(j.HasKey(L"source")||j.HasKey(L"observations")){
                     World next=w;
-                    sources::apply(next,j);
+                    sources::apply(next,j,publication);
                     w=move(next);continue;
                 }
                 S parent=j.GetNamedString(L"base").c_str(),name=j.GetNamedString(L"name").c_str();
                 auto it=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==World::keyName(parent);});
-                if(it==w.obs.end()||!uniqueName(w,name))continue;
+                if(it==w.obs.end()||!uniqueName(w,name)){check(!strict);continue;}
                 vector<int> ids;
                 for(auto v:j.GetNamedArray(L"subjects"))ids.push_back(w.id(v.GetString().c_str()));
+                check(!strict||!ids.empty());
                 if(!ids.empty())w.addObserver(name,int(it-w.obs.begin()),ids);
-            }catch(const winrt::hresult_error&){continue;}
-            catch(const out_of_range&){continue;}
-            catch(const CheckFailure&){continue;}
+            }catch(const winrt::hresult_error&){if(strict)throw;continue;}
+            catch(const out_of_range&){if(strict)throw;continue;}
+            catch(const CheckFailure&){if(strict)throw;continue;}
         }
     }
     bool createObserver(World& w,int base,const filesystem::path& file){

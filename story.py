@@ -128,17 +128,22 @@ def journey_report(data, key, config):
                                span=timecode(group[0]["startMs"])+" – "+timecode(group[-1]["endMs"])))
     return {"title":data["localTitle"], "scenes":scenes}
 
-def pdf_folder(home):
-    # Include folders saved before both PDF commands shared a preference.
-    paths = [home/name for name in ("pdf-folder.json","story-folder.json","interpret-folder.json")]
-    for path in sorted((p for p in paths if p.is_file()),key=lambda p:p.stat().st_mtime_ns,reverse=True):
-        try:
-            folder = read(path)["folder"]
-            if folder and Path(folder).is_dir():
-                return folder
-        except (OSError, ValueError, TypeError, KeyError):
-            continue
-    return str(Path.home()/"Documents")
+def pdf_folder(home, data):
+    # A mixed journey belongs to the library, not whichever book was last opened.
+    if home.parent.name=="Imports":
+        return home/"PDFs"
+    root = home/"PerspectiveSources"
+    names = {data["collection"]} if data.get("collection") else set()
+    for point in [data.get("from",{}),data.get("target",{}),*data.get("stops",[])]:
+        if point.get("source"):
+            names.add(point["source"].split("  ·  ")[0])
+    if len(names)==1:
+        name = names.pop()
+        if name not in ("",".","..") and not any(c in name for c in "/\\:") and not os.path.isreserved(name):
+            candidate = root/name
+            if (candidate/"Originals").is_dir() and not candidate.is_symlink() and not candidate.is_junction():
+                root=candidate
+    return root/"PDFs"
 
 def render(story, data):
     from io import BytesIO
@@ -247,7 +252,7 @@ def create(folder, data, key, config):
 
 def main(session):
     import tkinter as tk
-    from tkinter import filedialog, messagebox, simpledialog, ttk
+    from tkinter import messagebox, simpledialog, ttk
     home = session.parent
     init_log(home)
     root = tk.Tk()
@@ -264,10 +269,10 @@ def main(session):
         data = selection if view or journey else context(home, selection)
         import reportlab
         from library_key import machine_key
-        folder = filedialog.askdirectory(parent=root, title=f"{label} — Choose PDF folder", initialdir=pdf_folder(home))
-        if not folder:
-            return
-        save(home/"pdf-folder.json", {"folder": folder})
+        folder = pdf_folder(home,data)
+        folder.mkdir(exist_ok=True,parents=True)
+        if folder.is_symlink() or folder.is_junction():
+            raise ValueError("The PDF folder must be a local directory.")
         settings = home / "analysis-settings.json"
         config = read(settings) if settings.exists() else {}
         mode = config.get("mode", "Environment")

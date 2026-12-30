@@ -8,17 +8,36 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Your point and **The Intelligence** link both ways, even when source terms fill the room. The Intelligence uses the existing AI identifier to preserve recordings and applied readings. Links to patterns, signals, uncertainty, perspective and relation offer ways to explore how an interpretation forms. Ctrl+G includes the original network.
 
+## Share a library
+
+**Export** or **Ctrl+E** creates a local `.jipack`. Give this file to someone running the same version of Journey. The app does not upload it. The linked node sets, dimensions, weights, terms and perspectives travel together in creation order to keep replay IDs stable. Select individual journeys and reports, optionally include bookmarks and use **Review text** before exporting. **Clear** clears the recording and PDF selection. The network remains included.
+
+Source files, raw text imports, the original photo, logs, credentials, settings and the explorer profile are excluded. A point may retain one short supporting sentence. Turn off supporting sentences to omit those excerpts. Names, interpretations, titles and text in chosen PDFs may still identify people. Report pages travel as printed text and positions. Import rebuilds the PDFs with local fonts so active PDF objects and embedded files never travel. Some decorative details may differ. Sharing requires Python 3.13+ with Tk. For PDFs install `pypdf` and `reportlab`.
+
+**Import** or **Ctrl+O** lets you open a package or a previously installed copy. Validation checks the graph and replays before making a copy available. Each import opens as a separate library with its own bookmarks and journeys. **Show PDFs** opens its reports. No source book or API key is needed to explore and replay it.
+
+Files live under `%LOCALAPPDATA%\JourneyInPerspectives\PerspectiveSources`.
+
+| Folder | Contents |
+| --- | --- |
+| `<collection>\PDFs` | Single-collection reports |
+| `PDFs` | Reports spanning collections or without an identified collection |
+| `Exports` | Shareable packages of the linked library |
+| `Imports\<id>` | An independent library with its own `PDFs` and `Journeys` |
+
+Existing reports stay where they were saved. Previously used folders are searched for Journey PDFs. Use **Add PDFs** for older reports elsewhere.
+
 ## Interpret a step
 
 Click **Interpret** at the upper right or press **Ctrl+I**. Select a neighbor or start approaching one to read the path from your current point to that neighbor. Once inside, the last distinct point supplies the starting place. With no previous point the report covers the current one alone. During replay this pauses the journey. Compare includes both observers.
 
 The PDF has exactly four pages. A fictional story opens the report, followed by The Intelligence’s interpretation, an analysis of the available evidence, and a competing reading with a small experiment. The profile name in the path is typeset locally. The API receives the points, their relevant text, observer names, active dimension and strongest projected axes. These associations describe the simulation.
 
-Choose the output folder when prompted. Story and both Interpret commands start in the last PDF folder you selected. Each approved interpretation saves a new file there and opens it in your PDF reader. Interpret uses the model and key settings from F6 and the same Python dependencies as Story. It works without a book.
+Story and both Interpret commands save automatically under the collection’s PDFs folder. Each approved interpretation saves a new file there and opens it in your PDF reader. Interpret uses the model and key settings from F6 and the same Python dependencies as Story. It works without a book.
 
 ## Story
 
-With an applied reading, click **Story** or press **Ctrl+S**. Pick a folder, review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app remembers your last folder, creates a timestamped file and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
+With an applied reading, click **Story** or press **Ctrl+S**. Review the request and approve it to generate a short fictional PDF narrated by The Intelligence. The app creates a timestamped PDF and offers to open it. Story targets three pages and rejects output longer than five pages or text that cannot fit.
 
 The active book point, term or axis determines the reading. A book observer or the latest applied reading supplies a fallback. The request includes the selected viewpoint, point, summary, dimensions, related meanings and interpretations. It uses the OpenAI model and key settings from F6. API charges may apply. Story requires Python with Tk, ReportLab and the Windows Georgia and Segoe UI fonts. Install the PDF dependencies with `python -m pip install reportlab pypdf`. Run `python -m unittest test_story` for offline tests.
 
@@ -153,6 +172,21 @@ The light filaments, shells and glints are generated at render time. Camera angl
 For a second build while the main window is open, run `cmd.exe /d /c build.cmd preview`. The second executable and its JSON file go in `build\preview`.
 
 ## Keyboard navigation
+
+Plain keys move and change the view. Shift with navigation keys controls the camera. Ctrl opens tools and manages files. Existing function keys remain available.
+
+| Task | Shortcuts |
+| --- | --- |
+| Camera in every mode | Shift+arrows to look, Shift+Page Up/Down to zoom, Shift+Home to turn around, End to follow |
+| Spaces while cruising | Ctrl+1 through Ctrl+4 to choose a space, Ctrl+[ or Ctrl+] to adjust its influence |
+| Dimensions | Ctrl+K cruise, Ctrl+A axis list, Shift+Enter to enter the active source dimension |
+| Sources | Ctrl+L library, Ctrl+T text import, F7 latest, Ctrl+F evidence, Ctrl+B compare books |
+| Observers | O primary, P secondary, C compare, Ctrl+P new perspective, Ctrl+N display name |
+| Recording | Ctrl+R start or stop, Ctrl+J journeys |
+| Reports | Ctrl+S Story, Ctrl+I Interpret |
+| Sharing | Ctrl+E export, Ctrl+O import |
+| Display | Ctrl+Space drift, Ctrl+D generated backgrounds, Ctrl+G original links |
+
 
 Press **V** for the shortcut guide on laptops. Select a point with Left or Right. Tap Up or Page Up five times to fly inside, or hold the key to finish one passage. Down or Page Down reverses it. When the center is selected, the same keys adjust magnification. Enter jumps directly to the selected point. Escape cancels an approach.
 

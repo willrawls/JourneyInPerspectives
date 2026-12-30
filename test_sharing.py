@@ -1,0 +1,85 @@
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+from zipfile import ZipFile
+
+import sharing
+import story
+
+
+class SharingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.root = self.home/"PerspectiveSources"
+        originals = self.root/"Book"/"Originals"
+        originals.mkdir(parents=True)
+        (originals/"private.txt").write_text("One test works. "+"Not for distribution. "*50, encoding="utf-8")
+        term = dict(term="test", count=3, quote="One test works. Not for distribution.",
+                    weights={"Field":0.9}, passage="1.1", ignored="private data")
+        self.rows = [dict(collection="Book",terms=[term],files="private.txt")]
+        (self.home/"observers.jsonl").write_text(json.dumps(self.rows[0])+"\n",encoding="utf-8")
+        (self.home/"explorer.txt").write_text("Personal profile",encoding="utf-8")
+        (self.home/"analysis-settings.json").write_text("Private setting",encoding="utf-8")
+
+    def test_allowlist_and_isolated_install(self):
+        path = sharing.publish(self.home,self.root,[],[],[],validator=lambda f:None)
+        with ZipFile(path) as z:
+            self.assertEqual(z.namelist(), ["manifest.json"])
+            text=z.read("manifest.json").decode()
+            self.assertIn("One test works.", text)
+            for excluded in ("private data","private.txt","Not for distribution","Personal profile","Private setting"):
+                self.assertNotIn(excluded,text)
+        folders = [sharing.install(path,self.root,lambda f:None) for _ in range(2)]
+        self.assertNotEqual(*folders)
+        self.assertFalse((folders[0]/"PerspectiveSources").exists())
+        self.assertEqual(json.loads((self.home/"observers.jsonl").read_text(encoding="utf-8")),self.rows[0])
+
+    def test_evidence_limits(self):
+        tiny=self.root/"Book"/"Originals"/"private.txt"
+        tiny.write_text("One test works.",encoding="utf-8")
+        for evidence in (True,False):
+            rows=sharing.public_rows(self.rows,[],evidence,self.home)
+            self.assertEqual(rows[0]["terms"][0]["quote"],"")
+        manual=dict(source="River | My private text. Another line.",base="Echo",anchor="You")
+        meta=[[dict(title="River",mentions=["Water"])]]
+        clean=sharing.public_rows([manual],meta,False,self.home)[0]
+        self.assertNotIn("source",clean)
+        self.assertNotIn("private",str(clean))
+        self.assertEqual(clean["observations"][0]["mentions"],["Water"])
+        with self.assertRaises(ValueError):
+            sharing.public_rows([manual],[],True)
+
+    def test_unsafe_or_extra_entries_are_rejected(self):
+        path=self.home/"broken.jipack"
+        for name in ("../bad.jip","C:\\bad.jip","NUL.jip","x.jip:other","bad.exe"):
+            with self.assertRaises(ValueError):
+                sharing.safe_name(name,".jip")
+        with ZipFile(path,"w") as z:
+            z.writestr("manifest.json",json.dumps(dict(format=sharing.FORMAT,journeys=[],network=[],reports=[])))
+            z.writestr("../unexpected.txt","secret")
+        with self.assertRaises(ValueError):
+            sharing.install(path,self.root,lambda f:None)
+        self.assertFalse(list((self.root/"Imports").iterdir()))
+
+    def test_incompatible_recording_never_committed(self):
+        path=self.home/"invalid.jip"
+        path.write_bytes(b"JIP1 1 1 1 1 1 1\n")
+        def reject(folder):
+            raise ValueError("wrong graph")
+        with self.assertRaises(ValueError):
+            sharing.publish(self.home,self.root,[],[path],[],validator=reject)
+        for sub in ("Imports","Exports"):
+            self.assertFalse(list((self.root/sub).iterdir()))
+
+    def test_report_roundtrip(self):
+        path=self.home/"Journey Story.pdf"
+        data=dict(collection="Book", observer="Echo")
+        path.write_bytes(story.render(dict(title="My story",scenes=[
+            dict(heading="Rain → River",paragraphs=["We followed the water."])]),data))
+        package=sharing.publish(self.home,self.root,[],[],[path],validator=lambda f:None)
+        folder=sharing.install(package,self.root,lambda f:None)
+        lines=sharing.pages(folder/"PDFs"/path.name)[0]
+        self.assertIn("Rain → River",[line[3] for line in lines])

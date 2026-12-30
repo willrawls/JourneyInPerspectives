@@ -12,7 +12,7 @@
 #include "guide.h"
 #include "tours.h"
 
-enum Action {InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -307,6 +307,8 @@ struct App: Connections {
         case Trails:trails=!trails;break;
         case Help:helpIndex=0;menu=old==3?0:3;break;
         case HelpTopic:helpIndex=i;menu=3;break;
+        case ExportPack:sharing(true);break;
+        case ImportPack:sharing(false);break;
         case InterpretView:interpretView();break;
         case Story:story();break;
         case Follow:enter(i);break;
@@ -583,6 +585,28 @@ struct App: Connections {
             MessageBox(hwnd,L"Could not launch the PDF writer. Check pythonw.exe and write access.",L"PDF",MB_ICONWARNING);
         }
     }
+    void sharing(bool exporting){
+        if(personal.empty())return;
+        try{
+            wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
+            auto dir=filesystem::path(exe).parent_path();
+            auto info=personal.parent_path()/(L"share-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
+            winrt::Windows::Data::Json::JsonArray observations;
+            if(exporting){
+                World graph;graph.load(dir/L"universe.json");
+                auto prior=latest;
+                try{loadObservers(graph,personal,true,&observations);}
+                catch(...){latest=prior;throw;}
+                latest=prior;
+            }
+            ofstream out(info,ios::binary);
+            out<<winrt::to_string(observations.Stringify());out.close();check(bool(out));
+            S args=L"\""+(dir/L"sharing.py").wstring()+L"\" "+(exporting?L"export":L"import")+L" \""+info.wstring()+L"\"";
+            check(INT_PTR(ShellExecute(hwnd,L"open",L"pythonw.exe",args.c_str(),dir.c_str(),SW_SHOWNORMAL))>32);
+        }catch(...){
+            MessageBox(hwnd,L"Could not start sharing. Check the applied readings and Python installation.",L"Share",MB_ICONWARNING);
+        }
+    }
     void library(){
         if(libraryProcess||personal.empty())return;
         wchar_t exe[32768]{};
@@ -669,7 +693,29 @@ struct App: Connections {
             if(k==VK_ESCAPE||k==VK_RETURN||k==VK_F1||k=='V'||k==VK_OEM_2)menu=0;
             return;
         }
-        if(!menu&&ctrl&&k=='S'){if(!repeat)story();return;}
+        // Ctrl opens tools. Never pass an unrecognized chord through as movement.
+        if(!menu&&ctrl){
+            if(repeat)return;
+            switch(k){
+            case '1':case '2':case '3':case '4':applyAction({{},Frame,int(k-'1')},{});return;
+            case VK_OEM_4:case VK_OEM_6:break;
+            case 'E':sharing(true);return;
+            case 'O':sharing(false);return;
+            case 'S':story();return;
+            case 'P':beginObserver();return;
+            case 'J':k=VK_F10;break;
+            case 'L':k=VK_F6;break;
+            case 'T':k=VK_F3;break;
+            case 'K':k=VK_F4;break;
+            case 'A':k=VK_F9;break;
+            case 'F':k=VK_F8;break;
+            case 'N':case 'B':case 'G':case 'D':case 'R':case VK_SPACE:break;
+            default:return;
+            }
+        }
+        if(menu&&ctrl&&!(menu==10&&k=='B')&&!(menu==8&&k=='A')&&!(menu==7&&k=='F'))return;
+        if(ctrl&&menu==8&&k=='A')k=VK_F9;
+        if(ctrl&&menu==7&&k=='F')k=VK_F8;
         if(!menu&&k==VK_F10){if(!repeat&&!journeys.recording())browse();return;}
         if(!menu&&ctrl&&k=='R'){if(!repeat)record();return;}
         if(menu==9){
@@ -758,7 +804,7 @@ struct App: Connections {
                     body+=L"\n\nIn the same sentences   ";
                     for(auto& [word,score]:t.nearby)body+=word+L"   ";
                 }
-                body+=L"\n\nClose and press Y to build your own perspective from this term.";
+                body+=L"\n\nClose and press Ctrl+P to build your own perspective from this term.";
                 world.remember({t.word,t.source,body,n.inside,-1,s.focus});
                 for(int i=0;i<int(world.readings.size());i++)if(world.readings[i].point==s.focus)reading=i;
                 menu=7;return;
@@ -843,7 +889,20 @@ struct App: Connections {
         if(k==VK_F5){if(!repeat)art.useSketch=!art.useSketch;return;}
         if(k==VK_F3){if(!repeat)addSource();return;}
         if(k==VK_F4){if(!repeat){cruising=!cruising;clean=false;}return;}
-        if(cruising){
+        // A consistent camera layer is available even when the axis bank owns the number row.
+        if(shift){
+            switch(k){
+            case VK_LEFT:k='J';break;
+            case VK_RIGHT:k='L';break;
+            case VK_UP:k='I';break;
+            case VK_DOWN:k='K';break;
+            case VK_PRIOR:k=VK_ADD;break;
+            case VK_NEXT:k=VK_SUBTRACT;break;
+            case VK_HOME:if(!repeat&&s.inside&&!flight.active()){s.yaw+=3.14159265f;s.pitch=0;}return;
+            }
+        }
+        if(k==VK_END){if(!repeat&&s.inside&&!flight.active())enter(s.theme(world,s.view));return;}
+        if(cruising&&!ctrl){
             if(k=='Z'||k=='X'){if(!repeat)pageCruise(world.count(),k=='X');return;}
             if(k=='R')s.pivots.clear();
             for(int i=0;i<16;i++)if(k==WPARAM(keys[i])){
@@ -987,10 +1046,10 @@ struct App: Connections {
         if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
         if(playing){s.time=fmodf(s.time+1+speed*dt/36,1);dirty=true;}
         auto down=[](int key){return int(GetKeyState(key)<0);};
+        if(down(VK_CONTROL))return;
         if(cruising&&!menu)for(int k=bankStart;k<nextBank(world.count());k++){
             if(down(keys[k-bankStart])){pivot(s,k,dt*(down(VK_SHIFT)?-1.15f:1.15f));dirty=true;}
         }
-        if(down(VK_CONTROL))return;
         V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
         if(!menu&&!flight.active()&&v.length()>0){
             moveBy(v,dt*.75f);
@@ -1383,8 +1442,8 @@ struct App: Connections {
             box({x,y,x+772,y+536},card,14);outline({x,y,x+772,y+536},edge,14);
             label(L"FIELD GUIDE",{x+24,y+8,x+180,y+48},13,sky,true);
             for(int i=0;i<int(size(guide));i++){
-                float top=y+50+33*i;
-                button({x+12,top,x+200,top+30},guide[i].title,HelpTopic,i==helpIndex,i);
+                float top=y+48+30*i;
+                button({x+12,top,x+200,top+27},guide[i].title,HelpTopic,i==helpIndex,i);
             }
             button({x+12,y+483,x+200,y+521},L"Close    Esc",Close);
             line({x+212,y+16},{x+212,y+520},edge);
@@ -1400,26 +1459,28 @@ struct App: Connections {
                 return;
             }
             const wchar_t* lines[]={
-                L"←  →     Select a point      Enter   Visit immediately",
-                L"↑  ↓   Approach / zoom out    Ctrl+G   Toggle original links",
-                L"Five steps enter a point. Escape cancels a partial zoom.",
-                L"I K   Tilt      J L   Turn      + −   Magnify      R   Recenter",
-                L"W S   Forward / back      A D   Left / right      Q E   Down / up",
-                L"Tab   Next axes      1–4   Pick a space      [ ]   Adjust influence",
-                L"O   Observer      P   Second observer      C   Compare",
-                L"B   Bookmarks      ↑ ↓   Navigate menu      Enter   Choose",
-                L"Space   Play / pause      , .   Step time      F   Speed      T   Trails",
-                L"Backspace   Back    Shift+Backspace   Forward    Home   Restart",
-                L"G or F11   Full screen      M   Inside / map      N   Point text",
-                L"Z / X   Previous / next five dimensions in this space",
-                L"Y   Create perspective      U   Artwork only     0   Turn around",
-                L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
-                L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
-                L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close",
-                L"Ctrl+Space   Background motion     Ctrl+D   Generated / art",
-                L"Ctrl+R   Record / stop     F10   Journeys     H   Hide panels",
-                L"Ctrl+S   Story     Ctrl+I   Interpret     ↑ ↓   Browse help"};
-            for(auto t:lines){y+=23;label(t,{x+25,y+32,x+535,y+60},14,dim);}
+                L"TRAVEL AND CAMERA",
+                L"← →   Select     ↑ ↓ or PgUp / PgDn   Approach / retreat     Enter   Visit",
+                L"Shift + arrows   Look     Shift + PgUp / PgDn   Zoom     R   Recenter",
+                L"WASD   Move     Q / E   Down / up     End   Follow     Shift+Home   Turn",
+                L"Backspace   Back     Shift+Backspace   Forward     Home   Start     B   Marks",
+                L"VIEW AND TIME",
+                L"O / P   Observers     C   Compare     Ctrl+P   New observer     Ctrl+N   Name",
+                L"M   Map     N   Details     H   Panels     U   Art only     F11   Full screen",
+                L"Space   Play     , / .   Step     F   Speed     T   Trails     Ctrl+Space   Drift",
+                L"Ctrl+D   Artwork     Ctrl+G   Original links     F2   Sketch     F5   Photo",
+                L"DIMENSIONS AND SOURCES",
+                L"Ctrl+K   Cruise     Ctrl+A   Axes     Z / X   Banks     Shift   Reverse pivot",
+                L"Ctrl+1–4   Space     Ctrl+[ / ]   Influence     Shift+Enter   Visit cruise axis",
+                L"Ctrl+L   Library     Ctrl+T   Text     F7   Latest     Ctrl+F   Evidence",
+                L"Ctrl+B   Across books     F3   Text    F4   Cruise    F6   Library    F8   Read    F9   Axes",
+                L"JOURNEYS AND FILES",
+                L"Ctrl+R   Record / stop     Ctrl+J or F10   Journeys     Esc   Cancel / close",
+                L"Ctrl+S   Story     Ctrl+I   Interpret     Ctrl+E   Export     Ctrl+O   Import"};
+            for(auto text:lines){
+                bool section=S(text).find(L"  ")==S::npos;
+                y+=25;label(text,{x+25,y+31,x+545,y+57},section?12:13,section?sky:white,section);
+            }
             return;
         }
         int count=rowCount();
@@ -1435,7 +1496,7 @@ struct App: Connections {
             if(i==rowIndex)outline(r,gold,6);
         }
         if(menu!=4){
-            button({x,y,x+w,y+35},L"+  Perspective   Y",Create);
+            button({x,y,x+w,y+35},L"+  Perspective   Ctrl+P",Create);
             button({x,y+38,x+w,y+73},L"Your name    Ctrl+N",RenameExplorer);
         }
     }
@@ -1477,6 +1538,8 @@ struct App: Connections {
         key(VK_ESCAPE);draw();
         int root=s.focus;
         check(!currentReading().HasKey(L"from"));
+        for(Action command:{ExportPack,ImportPack})
+            check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==command&&h.rect.left>W/2&&h.rect.top<60;}));
         check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==InterpretView&&h.rect.left>W/2;}));
         selected=destination;
         auto readingNow=currentReading();
@@ -1612,20 +1675,28 @@ struct App: Connections {
 
             button({253,13,315,47},L"Home",Start);
             button({325,13,458,47},world.observerTitle(s.view)+L"    ▾",ObserverA);
-            button({468,13,558,47},L"Compare",Compare,s.compare);
+            button({464,13,min(554.f,W-338),47},L"Compare",Compare,s.compare);
             float right=s.compare?696.f:558.f;
-            bool tight=W<right+349;
-            if(s.compare)button({568,13,tight?min(696.f,W-178):696.f,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
-            if(W>=right+426)button({W-420,13,W-350,47},L"Story",Story);
-            else button({15,t-39,87,t-7},L"Story",Story);
-            if(tight){
-                button({93,t-39,201,t-7},L"Bookmarks",Save,menu==4);
-                button({207,t-39,267,t-7},L"Hide",Hide);
-            }else{
-                button({W-343,13,W-236,47},L"Bookmarks",Save,menu==4);
-                button({W-229,13,W-179,47},L"Hide",Hide);
+            float toolEdge=W-338,lower=15;
+            auto tool=[&](float width,const S& text,Action action,bool active=false){
+                if(toolEdge-width>=right+6){
+                    button({toolEdge-width,13,toolEdge,47},text,action,active);
+                    toolEdge-=width+6;
+                }else{
+                    button({lower,t-39,lower+width,t-7},text,action,active);
+                    lower+=width+6;
+                }
+            };
+            if(s.compare){
+                if(W<1034)tool(128,world.observerTitle(s.second)+L"    ▾",ObserverB);
+                else button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
             }
-            button({W-172,13,W-82,47},L"Interpret",InterpretView,true);
+            tool(65,L"Story",Story);
+            tool(99,L"Bookmarks",Save,menu==4);
+            tool(53,L"Hide",Hide);
+            button({W-332,13,W-242,47},L"Interpret",InterpretView,true);
+            button({W-236,13,W-162,47},L"Export",ExportPack);
+            button({W-156,13,W-82,47},L"Import",ImportPack);
             button({W-76,13,W-16,47},L"Help",Help);
             panel(x);
             box({0,t,x,H},0x0b1422);line({0,t},{x,t},edge);
@@ -1704,10 +1775,15 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
 }catch(...){PostQuitMessage(2);return 0;}
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
+    S launch=args;
+    bool validatePack=launch.starts_with(L"--validate-pack=");
+    bool edition=validatePack||launch.starts_with(L"--edition=");
+    S editionId=edition?launch.substr(launch.find(L'=')+1):L"";
+    if(edition&&(editionId.size()!=32||editionId.find_first_not_of(L"0123456789abcdef")!=S::npos))return 3;
     bool tours=S(args)==L"--compose-tours"||S(args)==L"--check-tours";
     bool verifyBook=tours||S(args)==L"--check-library";
     bool render=verifyBook||S(args)==L"--render-test";
-    bool testing=render||S(args)==L"--test"||S(args)==L"--test-analysis";
+    bool testing=validatePack||render||S(args)==L"--test"||S(args)==L"--test-analysis";
     try{
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1715,7 +1791,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         GetModuleFileName(nullptr,path,32768);
         app.world.load(filesystem::path(path).parent_path()/L"universe.json");
         app.reset();
-        if(testing&&!render){
+        if(testing&&!render&&!validatePack){
             testWorld(app.world);
             analysis::test(app.world);
             if(S(args)==L"--test-analysis"){
@@ -1773,7 +1849,24 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             check(app.world.obs.size()==10);
             auto source=sources::record(L"Linework | Pressure on Paper changes Shading.\nShading | Light and Graphite.\nTone | Light on Paper.",L"Atlas",L"Drawing");
             World expanded=app.world;
-            int firstImported=sources::apply(expanded,source);
+            winrt::Windows::Data::Json::JsonArray derived;
+            int firstImported=sources::apply(expanded,source,&derived);
+            {
+                using namespace winrt::Windows::Data::Json;
+                JsonObject portable;
+                portable.SetNamedValue(L"anchor",JsonValue::CreateStringValue(L"Drawing"));
+                portable.SetNamedValue(L"base",JsonValue::CreateStringValue(L"Atlas"));
+                portable.SetNamedValue(L"explorerKey",JsonValue::CreateStringValue(L"You"));
+                for(auto item:derived.GetArrayAt(0))item.GetObject().SetNamedValue(L"description",JsonValue::CreateStringValue(L"Shared"));
+                portable.SetNamedValue(L"observations",derived.GetArrayAt(0));
+                World restored=app.world;
+                check(sources::apply(restored,portable)==firstImported);
+                check(expanded.dimensions==restored.dimensions);
+                for(int i=0;i<int(expanded.nodes.size());i++){
+                    check(expanded.nodes[i].links==restored.nodes[i].links);
+                    check(expanded.nodes[i].c==restored.nodes[i].c);
+                }
+            }
             check(expanded.count()==103&&expanded.obs.size()==13&&firstImported==40);
             auto linked=[&](int a,int b){
                 auto& links=expanded.nodes[a].links;
@@ -1806,7 +1899,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             auto original=probe.point(custom,firstImported,10,0);
             app.pivot(probe,100,.4f);check((probe.point(custom,firstImported,10,0)-original).length()>.001f);
             app.pivot(probe,100,-.4f);check(probe.pivots.empty());
-            app.key(VK_F4);check(app.cruising);
+            app.key('K',false,true);check(app.cruising);
+            auto was=app.s.yaw;app.key(VK_RIGHT,false,false,true);check(app.s.yaw>was);
+            app.key('A',false,true);check(app.menu==8);app.key('A',false,true);check(!app.menu);
+            app.key('P',false,true);check(app.menu==5);app.key(VK_ESCAPE);
+            app.key('W',false,true);check(app.s.eye.z==0);
+            app.key('2',false,true);check(app.s.frame==1&&app.s.pivots.empty());
+            app.key(VK_OEM_4,false,true);check(app.s.weight[1]<.8f&&app.s.pivots.empty());
+            app.key(VK_PRIOR,false,false,true);check(app.zoomGoal>1&&!app.flight.active());
+            app.reset();app.key(VK_F4);check(app.cruising);
             for(int k:app.keys)app.key(k);
             check(app.s.pivots.size()==16);
             app.key('R');check(app.s.pivots.empty());
@@ -1872,12 +1973,27 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
-            app.personal=dir/L"observers.jsonl";
             askName=!app.readName(dir/L"explorer.txt");
+            if(edition){
+                dir=dir/L"PerspectiveSources"/L"Imports"/editionId;
+                check(filesystem::is_regular_file(dir/L"observers.jsonl"));
+                askName=false;
+            }
+            app.personal=dir/L"observers.jsonl";
             if(!render||verifyBook){
-                app.loadObservers(app.world,app.personal);
+                app.loadObservers(app.world,app.personal,edition);
                 app.file=dir/L"views.txt";app.bookmarks(false);
             }
+        }
+        if(validatePack){
+            check(!app.personal.empty());
+            auto folder=app.personal.parent_path()/L"Journeys";
+            if(filesystem::exists(folder))for(auto& entry:filesystem::directory_iterator(folder)){
+                Journeys reader;Moment m;
+                reader.open(entry.path(),app.world);reader.advance(reader.duration,m);
+                check(reader.ended());
+            }
+            return 0;
         }
         if(tours){
             check(!app.personal.empty());
@@ -1975,6 +2091,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             return 0;
         }
         app.home();ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
+        if(edition){
+            SetWindowText(app.hwnd,L"Journey in Perspectives   |   Imported library");
+            if(app.latest.point<0&&app.world.nodes.size()>size_t(app.world.originalCount))app.enter(app.world.originalCount);
+            if(filesystem::exists(app.personal.parent_path()/L"Journeys"))app.browse();
+        }
         if(S(args)==L"--sketch")app.key(VK_F2);
         if(S(args)==L"--library")app.key(VK_F6);
         if(S(args)==L"--latest"||S(args)==L"--latest --play"){

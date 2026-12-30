@@ -54,8 +54,8 @@ class StoryTests(unittest.TestCase):
             opener = stack.enter_context(patch("os.startfile"))
             story.main(session)
             errors.assert_not_called()
-            opener.assert_called_once_with(next(home.glob("*.pdf")))
-            self.assertEqual(story.read(home/"pdf-folder.json")["folder"], folder)
+            opener.assert_called_once_with(next((home/"PerspectiveSources"/"PDFs").glob("*.pdf")))
+            self.assertFalse((home/"pdf-folder.json").exists())
 
     def test_view_is_four_scoped_pages_and_opens_automatically(self):
         import os
@@ -80,8 +80,8 @@ class StoryTests(unittest.TestCase):
             story.main(session)
             errors.assert_not_called()
             ask.assert_not_called()
-            self.assertEqual(choose.call_args.kwargs["initialdir"],folder)
-            output = next(home.glob("*.pdf"))
+            choose.assert_not_called()
+            output = next((home/"PerspectiveSources"/"PDFs").glob("*.pdf"))
             opener.assert_called_once_with(output)
             self.assertNotIn("Casey",json.dumps(provider.call_args.args[2]))
             pdf = PdfReader(output)
@@ -113,23 +113,23 @@ class StoryTests(unittest.TestCase):
             stack.enter_context(patch("story.request",return_value=dict(chapter_1=chapter)))
             story.main(session)
             errors.assert_not_called()
-            self.assertEqual(choose.call_args.kwargs["initialdir"],folder)
+            choose.assert_not_called()
             self.assertIn("The route",consent.call_args.args[1])
-            output = next(home.glob("Journey Tale*.pdf"))
+            output = next((home/"PerspectiveSources"/"PDFs").glob("Journey Tale*.pdf"))
             opener.assert_called_once_with(output)
             self.assertEqual(PdfReader(output).metadata.author,"Atlas")
 
-    def test_shared_folder_and_missing_previous(self):
+    def test_collection_and_mixed_folders(self):
         with TemporaryDirectory() as folder:
             home = Path(folder)
-            story.save(home/"story-folder.json",dict(folder=folder))
-            self.assertEqual(story.pdf_folder(home),folder)
-            other = home/"Reports"
-            other.mkdir()
-            story.save(home/"pdf-folder.json",dict(folder=str(other)))
-            self.assertEqual(story.pdf_folder(home),str(other))
-            other.rmdir()
-            self.assertEqual(story.pdf_folder(home),folder)
+            root = home/"PerspectiveSources"
+            (root/"First"/"Originals").mkdir(parents=True)
+            self.assertEqual(story.pdf_folder(home,dict(collection="First")),root/"First"/"PDFs")
+            group = [{"source":"First  ·  12 occurrences  ·  1.1"}]
+            self.assertEqual(story.pdf_folder(home,dict(stops=group)),root/"First"/"PDFs")
+            group.append({"source":"Second"})
+            self.assertEqual(story.pdf_folder(home,dict(stops=group)),root/"PDFs")
+            self.assertEqual(story.pdf_folder(home,dict(collection="../bad")),root/"PDFs")
 
     def test_whole_journey_preserves_returns_and_observer_switches(self):
         stops = [dict(name=name,observer=voice,startMs=i*1000,endMs=(i+1)*1000)

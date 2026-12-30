@@ -37,6 +37,7 @@ inline void attachTerms(World& w,const JsonObject& record){
         auto item=value.GetObject();
         S word=item.GetNamedString(L"term").c_str();
         World::Term t{owner,word,int(item.GetNamedNumber(L"count"))};
+        check(t.count>=0);
         if(item.HasKey(L"near"))for(auto pair:item.GetNamedObject(L"near"))
             t.nearby[pair.Key().c_str()]=float(pair.Value().GetNumber());
         auto affinities=item.GetNamedObject(L"weights");
