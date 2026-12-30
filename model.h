@@ -78,6 +78,9 @@ struct World {
     vector<Node> nodes;
     vector<Observer> obs;
     map<S,int> ids;
+    map<S,pair<S,int>> aiAxes;
+    map<S,S> aiViews;
+    map<S,vector<pair<int,int>>> aiEdges;
     int id(const S& name)const{return ids.at(name);}
     void load(const filesystem::path& file){
         ifstream f(file,ios::binary);

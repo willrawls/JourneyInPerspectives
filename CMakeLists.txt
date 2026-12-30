@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(JourneyInPerspectives LANGUAGES CXX)
-add_executable(JourneyInPerspectives WIN32 main.cpp model.h graphics.h immersion.h panorama.h art.h perspectives.h sources.h cruise.h universe.json)
+project(JourneyInPerspectives LANGUAGES CXX RC)
+add_executable(JourneyInPerspectives WIN32 Journey.rc analysis.h main.cpp model.h graphics.h immersion.h panorama.h art.h perspectives.h sources.h cruise.h universe.json)
 target_compile_features(JourneyInPerspectives PRIVATE cxx_std_20)
 target_compile_definitions(JourneyInPerspectives PRIVATE UNICODE _UNICODE)
 target_compile_options(JourneyInPerspectives PRIVATE /utf-8 /W4)
@@ -8,7 +8,11 @@ target_link_libraries(JourneyInPerspectives PRIVATE d3d11 d2d1 dwrite windowsapp
 set_target_properties(JourneyInPerspectives PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/$<CONFIG>")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/universe.json" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/universe.json")
 file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/sketch.txt" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/sketch.txt")
+foreach(asset interpret.py library.pyw)
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/bin/$<CONFIG>/${asset}" INPUT "${CMAKE_CURRENT_SOURCE_DIR}/${asset}")
+endforeach()
 enable_testing()
 add_test(NAME universe COMMAND JourneyInPerspectives --test)
 add_custom_command(TARGET JourneyInPerspectives POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/Journey.ico" "$<TARGET_FILE_DIR:JourneyInPerspectives>/Journey.ico"
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/art" "$<TARGET_FILE_DIR:JourneyInPerspectives>/art")

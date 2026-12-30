@@ -45,7 +45,7 @@ struct Cruise:Perspectives {
             line({l+23,y+step-2},{l+23+(b-l-73)*world.nodes[selected].c[k],y+step-2},c,.55f);
         }
         float y=143+step*16;
-        label(L"Hold to pivot   ·   Shift reverses\nF2   Sketch     F3   Add text source\nR   Reset angles and camera",{l,y,b,y+62},13,gold,false,false,true);
+        label(L"Hold to pivot   ·   Shift reverses\nF2   Sketch     F6   AI library\nR   Reset angles and camera",{l,y,b,y+62},13,gold,false,false,true);
     }
     ComPtr<ID2D1Bitmap> sketch;
     int hub=0;
@@ -79,7 +79,7 @@ struct Cruise:Perspectives {
             if(i==hub)box({l,t,l+250,t+38},0x213958,6);
             label(L"   "+to_wstring(i+1)+L"     "+hubs[i],{l,t,l+250,t+38},16,i==hub?gold:white,true);
         }
-        label(L"↑ ↓   Select     Enter   Step inside\n1 – 4   Jump directly     Esc   Close\n\nF3   Import observations\nF4   Cruise through dimensions\nF5   Sketch or painting in Drawing",{l,y+300,l+275,y+442},14,sky,false,false,true);
+        label(L"↑ ↓   Select     Enter   Step inside\n1 – 4   Jump directly     Esc   Close\n\nF6   AI source library\nF4   Cruise through dimensions\nF5   Sketch or painting in Drawing",{l,y+300,l+275,y+442},14,sky,false,false,true);
     }
     void resize(HWND h){sketch.Reset();Graphics::resize(h);}
 };

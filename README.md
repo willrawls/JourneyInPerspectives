@@ -2,6 +2,18 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick William, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## Interpret a book with F6
+
+Open **F6** or launch with `--library`. The optional source window requires Python 3.13+ with Tk and pythonw.exe on PATH. Install PDF support with `python -m pip install pypdf`. Run `python -m unittest -v test_interpret` to exercise file handling, validation and the library offline.
+
+1. Choose **New collection**, give the folder a name, and select one or more UTF-8 text or Markdown files, DOCX manuscripts or text-based PDFs. Use **Add files** for another volume. Scans need OCR first. The DOCX reader uses the main document body.
+2. Choose **Environment** to use JIP_CHATGPT_TOKEN, **Ask each time** for a masked single-pass API key, or **Set system key** to open an elevated Windows prompt. Select **System key** to read the machine value directly. Saving replaces the machine value and exposes it to all users on the computer. The app never falls back to OPENAI_API_KEY.
+3. **Analyze / refine** shows the text size and estimated request count. Accepting sends text to the OpenAI Responses API using gpt-4.1-mini, along with network names, connections, observer subjects and the last applied interpretation of this collection. Requests set store=false. API charges apply. Only share material you are authorized to send.
+4. The analyzer extracts evidence from overlapping passages of up to 32,350 characters and compares it with the graph. Each proposed axis has a meaning, an existing dimension, and reasoned links. Each viewpoint has a parent observer and subjects. File.passage labels identify excerpts. The app checks quotations against normalized source text and validates references. Review the reasoning yourself. Exact quotations can still be misinterpreted.
+5. **Apply and explore** opens the first proposed point and perspective in cruise mode. **O** and **P** select viewpoints. Read the full analysis again with F6. Repeating a pass rereads the collection, checks for counterexamples and revises links under stable names. Accepted entries persist across runs. Close without applying to discard a draft.
+
+Files are copied under `%LOCALAPPDATA%\JourneyInPerspectives\PerspectiveSources\<collection>\Originals`. Each submitted pass has its own JSON file there in the collection folder. The application replays accepted revisions in observers.jsonl alongside manual imports. F3 remains an offline text importer and also copies files to a collection named after the file stem. These local files contain source content and are not encrypted by the app.
+
 ## From sketch to space
 
 **F2** opens a local photograph of the sketch. On first use choose a square JPG or PNG. Click a ring or use arrows and Enter. The four shortcuts are **1** Relation, **2** Paper, **3** Feeling and **4** Drawing. These are interpretive entry points. In Drawing, **F5** alternates between the original photo and the painting. Launch with `--sketch` to open the notebook directly.
@@ -140,6 +152,6 @@ Edit universe.json and rebuild to change the demo. Each node has a unique name, 
 
 The additional demo coordinates are synthetic variations derived from each point's original four values per group. Legacy 16-digit vectors load into the first four slots of each group. Older bookmarks open in map mode on page one.
 
-Each contribution uses the observer gain, the group slider and an emphasis on the active frame. The timeline adds a deterministic cyclic variation to coordinates over 36 seconds at normal speed. The graph, observer weights and motion are illustrative. No personal records, live AI, measured probabilities or external services are involved. The executable reads its adjacent JSON and stores bookmarks locally in %LOCALAPPDATA%\JourneyInPerspectives\views.txt.
+Each contribution uses the observer gain, the group slider and an emphasis on the active frame. The timeline adds a deterministic cyclic variation to coordinates over 36 seconds at normal speed. The graph, observer weights and motion are illustrative. The built-in simulation runs offline. AI analysis is opt-in through F6. The executable reads its adjacent JSON and stores bookmarks locally in %LOCALAPPDATA%\JourneyInPerspectives\views.txt.
 
 The tests check graph reachability, all 100 projection inputs, full camera turns, observer differences, time variation and periodicity, all 15 nonempty space filters, hidden coordinates, isolated points, partial zoom, cancellation, destination locking, keyboard controls and navigation history.

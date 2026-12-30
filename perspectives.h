@@ -1,6 +1,6 @@
 #pragma once
 #include "panorama.h"
-#include "sources.h"
+#include "analysis.h"
 
 // Private observer definitions reference stable names, never temporary menu rows.
 struct Perspectives:Panorama {
@@ -18,6 +18,11 @@ struct Perspectives:Panorama {
             try{
                 using namespace winrt::Windows::Data::Json;
                 auto j=JsonObject::Parse(winrt::to_hstring(row));
+                if(j.HasKey(L"analysis")){
+                    World next=w;
+                    analysis::apply(next,j);
+                    w=move(next);continue;
+                }
                 if(j.HasKey(L"source")){
                     World next=w;
                     sources::apply(next,j);

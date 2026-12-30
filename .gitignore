@@ -9,3 +9,7 @@
 *.png
 *.local.json
 !/art/scene-*.png
+
+__pycache__/
+PerspectiveSources/
+*.res

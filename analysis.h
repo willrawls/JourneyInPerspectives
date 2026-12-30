@@ -1,0 +1,141 @@
+#pragma once
+#include "sources.h"
+
+namespace analysis {
+using namespace winrt::Windows::Data::Json;
+inline int observer(const World& w,const S& name){
+    for(int i=0;i<int(w.obs.size());i++)if(w.obs[i].name==name)return i;
+    return -1;
+}
+inline JsonObject catalog(const World& w){
+    JsonObject j;
+    JsonArray points,dimensions,observers;
+    for(auto& n:w.nodes)points.Append(JsonValue::CreateStringValue(n.name));
+    for(auto& d:w.dimensions)dimensions.Append(JsonValue::CreateStringValue(d));
+    for(auto& o:w.obs)observers.Append(JsonValue::CreateStringValue(o.name));
+    JsonObject links,subjects;
+    auto names=[&](const vector<int>& ids){
+        JsonArray result;
+        for(int id:ids)result.Append(JsonValue::CreateStringValue(w.nodes[id].name));
+        return result;
+    };
+    for(auto& n:w.nodes)links.SetNamedValue(n.name,names(n.links));
+    for(auto& o:w.obs)subjects.SetNamedValue(o.name,names(o.subjects));
+    j.SetNamedValue(L"connections",links);
+    j.SetNamedValue(L"observerSubjects",subjects);
+    j.SetNamedValue(L"points",points);
+    j.SetNamedValue(L"dimensions",dimensions);
+    j.SetNamedValue(L"observers",observers);
+    return j;
+}
+struct Entry{int point,dimension,view;};
+inline Entry apply(World& w,const JsonObject& record){
+    S owner=record.GetNamedString(L"collection").c_str();
+    auto graph=record.GetNamedObject(L"analysis");
+    auto fields=graph.GetNamedArray(L"axes"),views=graph.GetNamedArray(L"views");
+    check(!owner.empty()&&fields.Size()&&views.Size()&&fields.Size()<=32&&views.Size()<=32);
+    vector<pair<int,int>> ids;
+    set<S> seen;
+    for(auto value:fields){
+        auto a=value.GetObject();
+        S name=a.GetNamedString(L"name").c_str();
+        check(!name.empty()&&name.size()<=64&&seen.insert(name).second);
+        if(!w.aiAxes.contains(name)){
+            check(!w.ids.contains(name)&&find(w.dimensions.begin(),w.dimensions.end(),name)==w.dimensions.end());
+            w.aiAxes[name]={owner,w.count()};
+            w.dimensions.push_back(name);
+            w.ids[name]=int(w.nodes.size());
+            w.nodes.push_back({name,L"",L"",2,{},{}});
+        }
+        auto [source,d]=w.aiAxes.at(name);
+        check(source==owner);
+        ids.push_back({w.id(name),d});
+    }
+    for(auto& n:w.nodes)n.c.resize(w.count(),.5f);
+    for(auto& o:w.obs)o.gain.resize(w.count(),.15f);
+    // Remove only relations created by this collection. Other sources may
+    // have attached their own points to these names since the last pass.
+    auto& edges=w.aiEdges[owner];
+    for(auto [i,j]:edges){
+        erase(w.nodes[i].links,j);
+        erase(w.nodes[j].links,i);
+    }
+    edges.clear();
+    for(auto [i,d]:ids){
+        for(auto& n:w.nodes)n.c[d]=.5f;
+        w.nodes[i].c[d]=1;
+    }
+    for(unsigned index=0;index<fields.Size();++index){
+        auto [i,d]=ids[index];
+        auto a=fields.GetObjectAt(index);
+        auto& n=w.nodes[i];
+        n.inside=a.GetNamedString(L"meaning").c_str();
+        n.note=owner+L"  /  "+S(a.GetNamedString(L"related").c_str());
+        S related=a.GetNamedString(L"related").c_str();
+        auto it=find(w.dimensions.begin(),w.dimensions.end(),related);
+        check(it!=w.dimensions.end());
+        int k=int(it-w.dimensions.begin());
+        int primary=-1;
+        for(auto link:a.GetNamedArray(L"links")){
+            int j=w.id(link.GetObject().GetNamedString(L"target").c_str());
+            check(i!=j);
+            if(primary<0&&!seen.contains(w.nodes[j].name))primary=j;
+            if(find(n.links.begin(),n.links.end(),j)==n.links.end()){
+                n.links.push_back(j);w.nodes[j].links.push_back(i);
+                edges.emplace_back(i,j);
+            }
+            w.nodes[j].c[d]=.88f;
+        }
+        check(primary>=0);
+        auto& base=w.nodes[primary];
+        n.art=base.art;
+        for(int h=0;h<100;h++)n.c[h]=base.c[h];
+        n.c[k]=1;
+        for(auto& o:w.obs)o.gain[d]=.2f+.65f*o.gain[k];
+    }
+    int first=-1;
+    for(auto value:views){
+        auto v=value.GetObject();
+        S name=v.GetNamedString(L"name").c_str();
+        check(!name.empty()&&seen.insert(name).second);
+        int base=observer(w,v.GetNamedString(L"base").c_str());
+        check(base>=0);
+        vector<int> subjects;
+        for(auto t:v.GetNamedArray(L"subjects"))subjects.push_back(w.id(t.GetString().c_str()));
+        int id=observer(w,name);
+        if(id>=0)check(w.aiViews.at(name)==owner);
+        w.addObserver(name,base,subjects);
+        auto& o=w.obs.back();
+        for(int j:subjects){
+            auto it=w.aiAxes.find(w.nodes[j].name);
+            if(it!=w.aiAxes.end())o.gain[it->second.second]=1;
+        }
+        if(id>=0){w.obs[id]=o;w.obs.pop_back();}
+        else{id=int(w.obs.size())-1;w.aiViews[name]=owner;}
+        if(first<0)first=id;
+    }
+    return {ids.front().first,ids.front().second,first};
+}
+
+inline void test(World w){
+    auto sample=JsonObject::Parse(LR"({
+        "collection":"Demo","analysis":{
+        "axes":[{"name":"Afterimage","meaning":"Duration after contact","related":"Time",
+                 "links":[{"target":"Paper"},{"target":"Grip"}]},
+                {"name":"Grip","meaning":"Effort of holding","related":"Touch",
+                 "links":[{"target":"Hand"},{"target":"Afterimage"}]}],
+        "views":[{"name":"Witness","base":"Echo","subjects":["Afterimage","Paper"]}]}})");
+    auto first=apply(w,sample);
+    check(w.count()==102&&w.obs.size()==11&&w.obs[first.view].gain[first.dimension]==1);
+    auto other=sources::record(L"Residue | Afterimage on Paper",L"Witness",L"Paper");
+    sources::apply(w,other);
+    auto a=sample.GetNamedObject(L"analysis").GetNamedArray(L"axes").GetObjectAt(0);
+    a.GetNamedArray(L"links").GetObjectAt(0).SetNamedValue(L"target",JsonValue::CreateStringValue(L"Trace"));
+    auto next=apply(w,sample);
+    auto linked=[&](int i,int j){auto& list=w.nodes[i].links;return find(list.begin(),list.end(),j)!=list.end();};
+    check(next.point==first.point&&first.view==next.view&&next.dimension==first.dimension);
+    check(!linked(w.id(L"Paper"),first.point)&&linked(first.point,w.id(L"Trace")));
+    check(linked(first.point,w.id(L"Residue"))&&linked(first.point,w.id(L"Grip")));
+    check(w.count()==103&&w.obs.size()==12);
+}
+}

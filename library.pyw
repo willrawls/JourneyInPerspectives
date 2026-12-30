@@ -1,0 +1,256 @@
+"""Journey in Perspectives • local library window, launched by F6."""
+import base64
+import ctypes
+import json
+import os
+from pathlib import Path
+from queue import Queue, Empty
+import sys
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter.scrolledtext import ScrolledText
+import winreg
+
+from interpret import TOKEN, MODEL, analyze, chunks, collect, read, save
+
+
+def machine_prompt():
+    # Only this fixed dialog runs elevated. The secret never travels in arguments.
+    script = r"""
+Add-Type -AssemblyName System.Windows.Forms
+$f = New-Object Windows.Forms.Form
+$f.Text = 'Set JIP_CHATGPT_TOKEN for all Windows users'
+$f.Width=520
+$f.Height=195
+$f.StartPosition='CenterScreen'
+$l=New-Object Windows.Forms.Label
+$l.Text='All users on this PC can read this API key. Saving replaces any existing machine value.'
+$l.SetBounds(16,10,470,40)
+$t=New-Object Windows.Forms.TextBox
+$t.UseSystemPasswordChar=$true
+$t.SetBounds(16,56,470,28)
+$b=New-Object Windows.Forms.Button
+$b.Text='Save system key'
+$b.SetBounds(300,96,182,32)
+$b.DialogResult='OK'
+$f.Controls.AddRange(@($l,$t,$b))
+$f.TopMost=$true
+if ($f.ShowDialog() -eq 'OK' -and $t.Text.Trim() -match '^[!-~]+$') {
+    try {
+        [Environment]::SetEnvironmentVariable('JIP_CHATGPT_TOKEN',$t.Text.Trim(),'Machine')
+        [Windows.Forms.MessageBox]::Show('Saved. Select the system key in Journey.')
+    } catch { [Windows.Forms.MessageBox]::Show('Unable to update the machine setting.') }
+}
+"""
+    exe = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    args = "-NoProfile -STA -WindowStyle Hidden -EncodedCommand " + base64.b64encode(script.encode("utf-16le")).decode()
+    result = ctypes.windll.shell32.ShellExecuteW(None, "runas", str(exe), args, None, 0)
+    if result <= 32:
+        messagebox.showwarning("Settings", "System key setup was cancelled or unavailable.")
+
+
+def machine_key():
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as key:
+            return winreg.QueryValueEx(key, TOKEN)[0]
+    except OSError:
+        return ""
+
+
+def describe(graph):
+    lines = [graph["summary"], "\nDIMENSIONS"]
+    for a in graph["axes"]:
+        lines += ["\n" + a["name"] + "   /   " + a["related"], a["meaning"]]
+        lines.extend("  → " + l["target"] + "   " + l["why"] for l in a["links"])
+        lines.append(f'  [{a["passage"]}] “{a["quote"]}”')
+    lines.append("\nPERSPECTIVES")
+    for v in graph["views"]:
+        lines += ["\n" + v["name"] + "   /   " + v["base"], v["reading"],
+                  "  → " + ", ".join(v["subjects"]), f'  [{v["passage"]}] “{v["quote"]}”']
+    return "\n".join(lines)
+
+
+class Library:
+    def __init__(self, root, session):
+        self.root, self.session = root, session
+        self.home = session.parent
+        self.library = self.home / "PerspectiveSources"
+        self.library.mkdir(exist_ok=True)
+        self.catalog = read(session)
+        self.settings = self.home / "analysis-settings.json"
+        self.mode = tk.StringVar(value=read(self.settings)["mode"] if self.settings.exists() else "Environment")
+        self.events = Queue()
+        self.draft = None
+        root.title("Journey in Perspectives   /   Source library")
+        root.geometry("900x675")
+        root.minsize(780,560)
+        root.iconbitmap(str(Path(__file__).with_name("Journey.ico")))
+        root.configure(bg="#0b1422")
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure(".", font=("Segoe UI",10), padding=5)
+        style.configure("TButton", background="#23405a", foreground="#ebf7ff", borderwidth=0)
+        style.map("TButton",background=[("active","#31627f")],foreground=[("disabled","#7892a6")])
+        def row():
+            f=tk.Frame(root,bg="#0b1422")
+            f.pack(fill="x",padx=20,pady=6)
+            return f
+        def button(frame,text,fn):
+            b=ttk.Button(frame,text=text,command=fn)
+            b.pack(side="left",padx=4)
+            return b
+        tk.Label(row(), text="Perspective sources",font=("Segoe UI",19,"bold"),
+                 fg="#81e5f2",bg="#0b1422").pack(side="left")
+        f=row()
+        self.choice=ttk.Combobox(f,state="readonly",width=33)
+        self.choice.pack(side="left")
+        self.choice.bind("<<ComboboxSelected>>",self.show)
+        self.new=button(f,"New collection",lambda:self.add(True))
+        self.addfile=button(f,"Add files",lambda:self.add(False))
+        button(f,"Open folder",lambda:os.startfile(self.library/self.choice.get()))
+        f=row()
+        tk.Label(f,text=TOKEN,bg="#0b1422",fg="#c8def0").pack(side="left")
+        mode=ttk.Combobox(f,state="readonly",textvariable=self.mode,width=17,
+                          values=["Environment","Ask each time","System key"])
+        mode.pack(side="left",padx=8)
+        mode.bind("<<ComboboxSelected>>",lambda e:save(self.settings,{"mode":self.mode.get()}))
+        button(f,"Set system key…",machine_prompt)
+        tk.Label(f,text=MODEL,bg="#0b1422",fg="#efc98a").pack(side="right")
+        self.status=tk.StringVar()
+        tk.Label(row(),textvariable=self.status,fg="#efc98a",bg="#0b1422",anchor="w").pack(fill="x")
+        f=row()
+        self.run=button(f,"Analyze / refine",self.start)
+        self.apply=button(f,"Apply and explore",self.commit)
+        button(f,"Close",root.destroy)
+        self.text=ScrolledText(root,wrap="word",bg="#101f32",fg="#e0f0ff",font=("Segoe UI",11),
+                               relief="flat",padx=16,pady=12)
+        self.text.pack(fill="both",expand=True,padx=20,pady=12)
+        self.refresh()
+        root.after(100,self.poll)
+
+    def refresh(self, name=None):
+        choices=sorted(p.name for p in self.library.iterdir() if (p/"Originals").is_dir())
+        self.choice["values"]=choices
+        self.choice.set(name or (choices[0] if choices else ""))
+        self.show()
+
+    def add(self, new):
+        name=self.choice.get()
+        if new or not name:
+            name=simpledialog.askstring("New collection","Name this source folder",parent=self.root)
+            if not name:
+                return
+        files=filedialog.askopenfilenames(filetypes=[("Books and text","*.txt *.md *.docx *.pdf")])
+        if files:
+            try:
+                folder=collect(self.library,name,files)
+                self.refresh(folder.name)
+            except Exception as exc:
+                messagebox.showerror("Adding files",str(exc))
+
+    def display(self, text):
+        self.text.configure(state="normal")
+        self.text.delete("1.0","end")
+        self.text.insert("end",text)
+        self.text.configure(state="disabled")
+
+    def show(self, event=None):
+        self.draft=None
+        self.apply.configure(state="disabled")
+        self.prior={}
+        self.folder=self.library/self.choice.get()
+        self.run.configure(state="normal" if self.choice.get() else "disabled")
+        self.status.set("Add a book or group related files under one name.")
+        if not self.choice.get():
+            self.display("Choose New collection to copy local files into PerspectiveSources.\n\n"
+                         "Analyze reads every file in the collection. Review the proposed links, "
+                         "then apply them to the network. Run again to reconsider earlier interpretations.")
+            return
+        journal=self.home/"observers.jsonl"
+        count=0
+        prior_files=""
+        if journal.exists():
+            for line in journal.read_text(encoding="utf-8").splitlines():
+                try:
+                    entry=json.loads(line)
+                except ValueError:
+                    continue
+                if entry.get("collection")==self.folder.name:
+                    self.prior=entry["analysis"]
+                    prior_files=entry.get("files","")
+                    count+=1
+        names=sorted((self.folder/"Originals").iterdir())
+        self.status.set(f"{len(names)} files    /    {count} applied passes    /    Evidence labels use file.passage")
+        self.files="\n".join(f"{i}.  {p.name}" for i,p in enumerate(names,1))
+        self.display(self.files+"\n\n"+("Last applied reading\n"+prior_files+"\n\n"+describe(self.prior)
+                     if self.prior else "Ready for a first reading."))
+
+    def start(self):
+        mode=self.mode.get()
+        if mode=="Ask each time":
+            key=simpledialog.askstring("OpenAI","API key for this pass only",show="*",parent=self.root)
+        elif mode=="System key":
+            key=machine_key()
+        else:
+            key=os.environ.get(TOKEN) or machine_key()
+        if not key or not key.strip():
+            messagebox.showinfo("API key","Choose Ask each time or Set system key, then select System key.")
+            return
+        try:
+            parts=chunks(self.folder)
+        except Exception as exc:
+            messagebox.showerror("Reading files",str(exc))
+            return
+        calls=1 if len(parts)==1 and len(next(iter(parts.values())))<=3000 else len(parts)+1
+        if not messagebox.askokcancel("Analyze with OpenAI",
+                f"Send {sum(map(len,parts.values())):,} characters of source text, network names, links and "
+                f"prior analysis to OpenAI? About {calls} API calls plus one possible correction. "
+                "API charges apply. Only continue with material you may share."):
+            return
+        for w in [self.run,self.apply,self.new,self.addfile,self.choice]:
+            w.configure(state="disabled")
+        self.draft=None
+        def work():
+            try:
+                graph=analyze(key.strip(),parts,self.catalog,self.prior,self.events.put)
+                self.events.put(graph)
+            except Exception as exc:
+                self.events.put(exc)
+        threading.Thread(target=work,daemon=True).start()
+
+    def poll(self):
+        try:
+            result=self.events.get_nowait()
+            if isinstance(result,str):
+                self.status.set(result)
+            else:
+                for w in [self.run,self.new,self.addfile]:
+                    w.configure(state="normal")
+                self.choice.configure(state="readonly")
+                if isinstance(result,Exception):
+                    self.status.set("Analysis stopped. Your network is unchanged.")
+                    messagebox.showerror("Analysis",str(result) if isinstance(result,ValueError)
+                                         else "Unable to complete analysis. Check the source and connection.")
+                else:
+                    self.draft=result
+                    self.status.set("Review this proposed revision before applying it.")
+                    self.display(self.files+"\n\n"+describe(result))
+                    self.apply.configure(state="normal")
+        except Empty:
+            pass
+        self.root.after(100,self.poll)
+
+    def commit(self):
+        record=dict(collection=self.folder.name,analysis=self.draft,files=self.files)
+        from uuid import uuid4
+        save(self.folder/("pass-"+uuid4().hex+".json"),record)
+        save(self.session.with_suffix(".result"),record)
+        self.root.destroy()
+
+
+if __name__=="__main__":
+    app=tk.Tk()
+    library=Library(app,Path(sys.argv[1]))
+    app.mainloop()

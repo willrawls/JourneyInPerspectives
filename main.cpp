@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shlobj.h>
+#include <shellapi.h>
 #include "perspectives.h"
 #include "art.h"
 #include "cruise.h"
@@ -223,6 +224,12 @@ struct App: Cruise {
             S prompt=L"Add "+to_wstring(count)+L" points, dimensions and perspectives each?\n\nLinked to "+node(s.focus).name+
                 L" through "+world.obs[s.view].name+L". A copy of the text will be saved on this computer.";
             if(MessageBox(hwnd,prompt.c_str(),L"Add source",MB_OKCANCEL)!=IDOK)return;
+            auto folder=personal.parent_path()/L"PerspectiveSources"/path.stem()/L"Originals";
+            filesystem::create_directories(folder);
+            auto destination=folder/path.filename();
+            for(int index=2;filesystem::exists(destination)&&!filesystem::equivalent(destination,path);++index)
+                destination=folder/(path.stem().wstring()+L" ("+to_wstring(index)+L")"+path.extension().wstring());
+            if(!filesystem::exists(destination))filesystem::copy_file(path,destination);
             ofstream out(personal,ios::app);
             out<<winrt::to_string(j.Stringify())<<'\n';out.flush();check(bool(out));
             int view=int(world.obs.size());
@@ -233,8 +240,51 @@ struct App: Cruise {
             MessageBox(hwnd,L"Could not load or save the source. Use UTF-8 text up to 512 KiB, with 1–128 nonempty lines of up to 2048 characters. Use Title | Observation or plain sentences.",L"Add source",MB_ICONWARNING);
         }
     }
+    HANDLE libraryProcess=nullptr;
+    filesystem::path session;
+    void library(){
+        if(libraryProcess||personal.empty())return;
+        wchar_t exe[32768]{};
+        GetModuleFileName(nullptr,exe,32768);
+        auto dir=filesystem::path(exe).parent_path();
+        session=personal.parent_path()/(L"network-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
+        ofstream out(session);
+        out<<winrt::to_string(analysis::catalog(world).Stringify());out.close();
+        SHELLEXECUTEINFO info{sizeof(info)};
+        S params=L"\""+(dir/L"library.pyw").wstring()+L"\" \""+session.wstring()+L"\"";
+        info.fMask=SEE_MASK_NOCLOSEPROCESS|SEE_MASK_FLAG_NO_UI;
+        info.lpFile=L"pythonw.exe";info.lpParameters=params.c_str();
+        info.lpDirectory=dir.c_str();info.nShow=SW_SHOWNORMAL;
+        if(out&&ShellExecuteEx(&info)&&info.hProcess)libraryProcess=info.hProcess;
+        else MessageBox(hwnd,L"Install Python 3.13+ with Tk and pythonw on PATH.",L"Source library",MB_ICONWARNING);
+    }
+    void checkLibrary(){
+        if(!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
+        DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
+        CloseHandle(libraryProcess);libraryProcess=nullptr;
+        error_code ec;filesystem::remove(session,ec);
+        session.replace_extension(L".result");
+        if(code){MessageBox(hwnd,L"Could not open the source library. Check Python, Tk and library.pyw.",L"Journey",MB_ICONWARNING);return;}
+        if(!filesystem::exists(session,ec))return;
+        try{
+            ifstream in(session,ios::binary);
+            string data((istreambuf_iterator<char>(in)),{});in.close();
+            auto record=winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(data));
+            World next=world;
+            auto [point,axis,view]=analysis::apply(next,record);
+            ofstream out(personal,ios::app);
+            out<<winrt::to_string(record.Stringify())<<'\n';out.close();check(bool(out));
+            world=move(next);enter(point);s.arrive(point);s.view=view;s.weight[2]=1;
+            bankStart=100+(axis-100)/16*16;lastAxis=axis;
+            cruising=detail=dirty=true;artOnly=clean=false;
+            filesystem::remove(session,ec);
+        }catch(...){
+            MessageBox(hwnd,L"Could not apply those links. The proposed pass remains in PerspectiveSources.",L"Journey",MB_ICONWARNING);
+        }
+    }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(k==VK_F6&&menu!=5){if(!repeat){menu=0;library();}return;}
         if(menu==6){
             if(repeat)return;
             if(k==VK_ESCAPE||k==VK_F2)menu=0;
@@ -715,7 +765,7 @@ struct App: Cruise {
             box({b-74,y+10,b-74+n.c[k]*74,y+13},c,2);
         }
         if(H>762)label(L"← →   Select     ↑ ↓   Travel\nEnter   Visit      V   All shortcuts",row(699,52),13,gold,true,false,true);
-        if(H>704)label(L"F2   Sketch      F3   Add source\nF4   Cruise through 16 axes",row(643,50),12,dim,false,false,true);
+        if(H>704)label(L"F2   Sketch      F3   Text\nF4   Cruise     F6   AI library",row(643,50),12,dim,false,false,true);
     }
     void popup(){
         if(!menu)return;
@@ -741,7 +791,7 @@ struct App: Cruise {
                 L"G or F11   Full screen      M   Inside / map      N   Point text",
                 L"Z / X   Previous / next five dimensions in this space",
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
-                L"9   Follow connection     F2   Sketch     F3   Add source",
+                L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
                 L"F4   Axis cruise     Shift   Reverse     Z / X   Change bank",
                 L"F1 or V   Help      Esc   Close menu or cancel travel"};
             for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
@@ -880,7 +930,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
         return 0;}
     case WM_PAINT:{PAINTSTRUCT ps;BeginPaint(h,&ps);EndPaint(h,&ps);a.dirty=true;return 0;}
     case WM_ERASEBKGND:return 1;
-    case WM_TIMER:a.tick();if(a.dirty)a.draw();return 0;
+    case WM_TIMER:a.checkLibrary();a.tick();if(a.dirty)a.draw();return 0;
     case WM_CHAR:a.character(wchar_t(wp));return 0;
     case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0);return 0;
     case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
@@ -905,7 +955,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
     bool render=S(args)==L"--render-test";
-    bool testing=render||S(args)==L"--test";
+    bool testing=render||S(args)==L"--test"||S(args)==L"--test-analysis";
     try{
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -915,6 +965,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.reset();
         if(testing&&!render){
             testWorld(app.world);
+            analysis::test(app.world);
+            if(S(args)==L"--test-analysis"){
+                auto folder=filesystem::path(path).parent_path();
+                auto graph=app.world;
+                for(auto name:{L"live.local.json",L"refine.local.json"}){
+                    ifstream f(folder/name,ios::binary);
+                    string data((istreambuf_iterator<char>(f)),{});
+                    using namespace winrt::Windows::Data::Json;
+                    JsonObject j;
+                    j.SetNamedValue(L"collection",JsonValue::CreateStringValue(L"Sample"));
+                    j.SetNamedValue(L"analysis",JsonObject::Parse(winrt::to_hstring(data)));
+                    auto [point,axis,view]=analysis::apply(graph,j);
+                    check(point>=40&&axis>=100&&view>=10);
+                }
+                check(graph.obs.size()==13&&graph.count()==104&&graph.nodes.size()==44);
+                return 0;
+            }
             set<int> images;
             for(auto& n:app.world.nodes){
                 check(n.art>=0&&images.insert(n.art).second);
@@ -1032,6 +1099,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             }
         }
         WNDCLASS wc{};wc.style=CS_DBLCLKS;wc.hInstance=instance;wc.lpfnWndProc=windowProc;
+        wc.hIcon=LoadIcon(instance,MAKEINTRESOURCE(101));
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"JourneyInPerspectives";
         check(RegisterClass(&wc)!=0);
         RECT area;SystemParametersInfo(SPI_GETWORKAREA,0,&area,0);
@@ -1058,6 +1126,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         }
         ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
         if(S(args)==L"--sketch")app.key(VK_F2);
+        if(S(args)==L"--library")app.key(VK_F6);
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
