@@ -213,7 +213,7 @@ struct World {
 };
 struct State {
     int focus=0,view=0,second=2,frame=0;
-    bool compare=false,inside=false;
+    bool compare=false,inside=false,sourceOnly=false;
     int bank=0;
     int page()const{return 5*frame+bank;}
     Weights weight={1,.8f,1,.75f};
@@ -296,7 +296,17 @@ struct State {
     vector<int> neighbors(const World& world,int observer=-1)const{
         if(observer<0)observer=view;
         vector<int> out;
-        for(int i:world.nodes[focus].links)if(visible(world,i))out.push_back(i);
+        for(int i:world.nodes[focus].links){
+            if(sourceOnly&&i<world.originalCount&&i!=world.id(L"You"))continue;
+            if(visible(world,i))out.push_back(i);
+        }
+        // A reading can be reached from the explorer even if its analysis
+        // did not create a direct link, including books with no term index.
+        if(sourceOnly&&weight[2]&&attention>=100&&attention<world.count()
+            &&world.ids.contains(world.dimensions[attention])){
+            int target=world.id(world.dimensions[attention]);
+            if(target!=focus&&find(out.begin(),out.end(),target)==out.end())out.insert(out.begin(),target);
+        }
         if(world.terms.empty()||!weight[2])return out;
         int k=axis(world);
         bool source=world.dimension(focus)>=0||world.terms.contains(focus)||k>=100;

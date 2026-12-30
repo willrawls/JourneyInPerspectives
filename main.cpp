@@ -8,8 +8,9 @@
 #include "connections.h"
 #include <functional>
 #include <sstream>
+#include "journeys.h"
 
-enum Action {Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -45,7 +46,15 @@ struct App: Connections {
     }
     World world;
     State s;
-    vector<State> history,marks;
+    vector<Visit> history,forwardVisits;
+    vector<State> marks;
+    Visit visit()const{return {s,selected,bankStart,lastAxis,cruising,detail,clean,artOnly};}
+    void restoreVisit(const Visit& v){
+        s=v.state;selected=v.selected;bankStart=v.bank;lastAxis=v.axis;
+        cruising=v.cruise;detail=v.detail;clean=v.clean;artOnly=v.artOnly;
+        zoomGoal=0;flight={};arrival=1;arrived=0;dirty=true;
+    }
+    void remember(){history.push_back(visit());forwardVisits.clear();}
     filesystem::path file;
     vector<Hit> hits;
     int selected=0,menu=0;
@@ -55,10 +64,100 @@ struct App: Connections {
     Hit drag{{},Close,0};
     ULONGLONG last=0;
     const Node& node(int i) const{return world.nodes[i];}
+    Journeys journeys;
+    Moment beforeReplay;
+    bool wasPlaying=false;
+    Moment moment()const{
+        return {visit(),flight,ambientTime,arrival,ambient,art.procedural,art.useSketch,trails};
+    }
+    void showMoment(const Moment& m){
+        restoreVisit(m.v);flight=m.flight;ambientTime=m.clock;arrival=m.arrival;
+        ambient=m.drift;art.procedural=m.generated;art.useSketch=m.sketch;trails=m.trails;
+    }
+    void exitReplay(bool stay=false){
+        journeys.in.close();journeys.in.clear();
+        if(stay){
+            history.push_back(beforeReplay.v);forwardVisits.clear();
+        }else{showMoment(beforeReplay);playing=wasPlaying;}
+        dirty=true;
+    }
+    void replayTick(ULONGLONG ms){
+        try{
+            Moment m;
+            if(journeys.advance(ms,m))showMoment(m);
+        }catch(...){
+            exitReplay();
+            MessageBox(hwnd,L"The journey is incomplete or damaged.",L"Replay",MB_ICONWARNING);
+        }
+    }
+    void replay(const filesystem::path& path){
+        beforeReplay=moment();wasPlaying=playing;
+        try{
+            journeys.open(path,world);
+            menu=0;playing=false;looking=false;drag.action=Close;replayTick(0);
+        }catch(...){
+            if(journeys.replaying())journeys.in.close();
+            journeys.in.clear();
+            MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Replay",MB_ICONWARNING);
+        }
+    }
+    void recordError(){
+        if(journeys.recording())journeys.out.close();
+        journeys.out.clear();
+        MessageBox(hwnd,L"Could not save this journey. Check available space and write access to the Journeys folder.",L"Recording",MB_ICONWARNING);
+    }
+    void record(){
+        dirty=true;
+        try{
+            if(journeys.recording())journeys.finish(world,moment());
+            else{
+                check(!personal.empty());
+                journeys.begin(personal.parent_path()/L"Journeys",moment());
+            }
+        }catch(...){recordError();}
+    }
+    bool browsing=false;
+    void browse(){
+        if(journeys.recording()||journeys.replaying()||browsing)return;
+        browsing=true;
+        try{
+            check(!personal.empty());
+            journeys.list(personal.parent_path()/L"Journeys",world);
+            auto choice=DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
+            check(choice!=-1);
+            if(choice==-2)record();
+            if(choice>0)replay(journeys.files.at(size_t(choice-1)));
+        }catch(...){MessageBox(hwnd,L"Could not open saved journeys.",L"Journeys",MB_ICONWARNING);}
+        browsing=false;dirty=true;
+    }
+    void replayControl(Action a){
+        if(a==EndReplay)exitReplay();
+        else if(a==StayHere)exitReplay(true);
+        else if(a==PauseReplay&&!journeys.ended())journeys.paused=!journeys.paused;
+        dirty=true;
+    }
+    void journeyControls(){
+        if(journeys.replaying()){
+            hits.clear();
+            if(!clean)box({0,0,W,59},0x0b1422);
+            float x=(W-500)/2;
+            box({x,8,x+500,54},0x0b1422,8);
+            label((journeys.ended()?S(L"End   "):S(L"Replay   "))+Journeys::timeLabel(journeys.stamp)+L" / "+Journeys::timeLabel(journeys.duration),
+                {x+12,12,x+176,50},13,sky,true);
+            if(!journeys.ended())button({x+178,14,x+268,48},journeys.paused?L"Resume":L"Pause",PauseReplay);
+            button({x+275,14,x+384,48},L"Explore here",StayHere,true);
+            button({x+391,14,x+492,48},L"Exit   Esc",EndReplay);
+        }else if(journeys.recording()){
+            button({50,13,238,47},L"Stop recording   "+Journeys::timeLabel(journeys.stamp),RecordJourney,true);
+        }else if(!clean){
+            button({50,13,135,47},L"Record",RecordJourney);
+            button({141,13,243,47},L"Journeys",BrowseJourneys);
+        }
+    }
     void reset(){
         cruising=false;lastAxis=-1;bankStart=0;
         zoomGoal=0;flight={};s=State{};s.focus=world.id(L"You");s.second=min(2,int(world.obs.size())-1);
-        selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
+        selected=s.focus;history.clear();forwardVisits.clear();menu=0;playing=false;arrival=1;
     }
     void bookmarks(bool save){
         if(file.empty())return;
@@ -99,16 +198,27 @@ struct App: Connections {
         flight={};
         menu=0;
         if(i!=s.focus){
-            history.push_back(s);
+            remember();
             s.arrive(i);detail=true;arrival=0;
             if(world.dimension(i)>=0)lastAxis=s.attention=world.dimension(i);
         }
         zoomGoal=0;selected=i;s.eye={};s.zoom=1;
     }
-    void previous(){
-        if(flight.active()){flight={};selected=s.focus;return;}
-        if(history.empty())return;
-        zoomGoal=0;s=history.back();lastAxis=s.attention;history.pop_back();selected=s.focus;arrival=0;
+    void previous(bool forward=false){
+        auto& from=forward?forwardVisits:history;
+        auto& to=forward?history:forwardVisits;
+        flight={};zoomGoal=0;
+        dirty=true;
+        if(from.empty()){selected=s.focus;return;}
+        to.push_back(visit());restoreVisit(from.back());from.pop_back();
+    }
+    void home(){
+        reset();artOnly=clean=false;detail=true;
+        if(latest.point>=0){
+            s.arrive(s.focus);s.sourceOnly=true;chooseAxis(latest.dimension);
+            detail=false;
+            s.face(s.direction(world,latest.point,s.view,s.time));
+        }
     }
     void hit(R r,Action a,int i=0){hits.push_back({r,a,i});}
     void button(R r,const S& title,Action a,bool active=false,int i=0){
@@ -127,7 +237,8 @@ struct App: Connections {
     }
     void setInfluence(int g,float value){
         int focus=s.focus;
-        s.setWeight(world,g,value);
+        auto before=visit();s.setWeight(world,g,value);
+        if(focus!=s.focus){history.push_back(before);forwardVisits.clear();flight={};}
         if(focus!=s.focus||!s.visible(world,selected))selected=s.focus;
     }
     void click(P p,bool twice){
@@ -145,12 +256,17 @@ struct App: Connections {
         }
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
         if(it==hits.rend()){menu=0;return;}
+        if(journeys.replaying()){replayControl(it->action);return;}
+        if(twice&&(it->action==RecordJourney||it->action==BrowseJourneys))return;
         applyAction(*it,p,twice);
     }
     void applyAction(Hit h,P p,bool twice=false){
         int i=h.index,old=menu;menu=0;
         if(h.action==Weight||h.action==Restore)flight={};
         switch(h.action){
+        case RecordJourney:record();break;
+        case BrowseJourneys:browse();break;
+        case PauseReplay:case StayHere:case EndReplay:replayControl(h.action);break;
         case RenameExplorer:beginName();break;
         case SaveExplorer:menu=9;saveName(personal.parent_path()/L"explorer.txt");break;
         case AxisHit:
@@ -162,8 +278,9 @@ struct App: Connections {
             else{selected=i;if(s.inside)s.face(s.direction(world,i,s.view,s.time));}
             break;
         case Enter: enter(selected);break;
+        case ForwardVisit:previous(true);break;
         case Previous: previous();break;
-        case Start:reset();break;
+        case Start:home();break;
         case Reset:enter(s.focus);s.yaw=s.inside?0.f:.55f;s.pitch=s.inside?0.f:.31f;break;
         case ObserverA:menu=old;openMenu(1);break;
         case ObserverB:menu=old;openMenu(2);break;
@@ -189,7 +306,7 @@ struct App: Connections {
             if(i<0){
                 marks.insert(marks.begin(),s);if(marks.size()>8)marks.pop_back();
                 bookmarks(true);menu=4;
-            }else{history.push_back(s);zoomGoal=0;s=marks[i];lastAxis=s.attention;selected=s.focus;playing=false;}
+            }else{if(s.focus!=marks[i].focus)remember();zoomGoal=0;s=marks[i];lastAxis=s.attention;selected=s.focus;playing=false;}
             break;
         default:break;
         }
@@ -328,12 +445,12 @@ struct App: Connections {
     void openReading(analysis::Entry entry){
         if(entry.point<0)return;
         auto [point,axis,view]=entry;
-        menu=0;enter(point);s.arrive(point);s.view=view;s.weight[2]=1;
+        menu=0;enter(point);s.arrive(point);s.sourceOnly=true;s.view=view;s.weight[2]=1;
         chooseAxis(axis);
         cruising=dirty=true;detail=world.terms.empty();artOnly=clean=false;
     }
     void checkLibrary(){
-        if(!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
+        if(browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
         DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
         CloseHandle(libraryProcess);libraryProcess=nullptr;
         error_code ec;filesystem::remove(session,ec);
@@ -376,6 +493,12 @@ struct App: Connections {
     }
     void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
+        if(journeys.replaying()){
+            if(!repeat)replayControl(k==VK_ESCAPE?EndReplay:k==VK_RETURN?StayHere:k==VK_SPACE?PauseReplay:Close);
+            return;
+        }
+        if(!menu&&k==VK_F10){if(!repeat&&!journeys.recording())browse();return;}
+        if(!menu&&ctrl&&k=='R'){if(!repeat)record();return;}
         if(menu==9){
             if(k==VK_ESCAPE)menu=0;
             else if(k==VK_BACK&&!draft.empty())draft.pop_back();
@@ -410,6 +533,10 @@ struct App: Connections {
                     detail=true;s.compare=false;
                 }
             }
+            return;
+        }
+        if(!menu&&ctrl&&k=='G'){
+            if(!repeat&&world.nodes.size()>size_t(world.originalCount)){s.sourceOnly=!s.sourceOnly;flight={};selected=s.focus;}
             return;
         }
         if(!menu&&ctrl&&(k==VK_SPACE||k=='D')){
@@ -494,7 +621,7 @@ struct App: Connections {
             if(k==VK_RETURN||(k>='1'&&k<='4')){
                 if(k!=VK_RETURN)hub=int(k-'1');
                 int i=world.id(hubs[hub]);
-                enter(i);s.weight[node(i).group]=1;s.arrive(i);detail=true;artOnly=false;
+                enter(i);s.sourceOnly=false;s.weight[node(i).group]=1;s.arrive(i);detail=true;artOnly=false;
             }
             if(k==VK_F3){menu=0;addSource();}
             if(k==VK_F4){menu=0;cruising=true;clean=false;}
@@ -615,8 +742,9 @@ struct App: Connections {
         }
         switch(k){
         case VK_ESCAPE:if(clean)clean=false;else previous();break;
-        case VK_HOME:reset();break;
-        case VK_BACK:previous();break;
+        case VK_HOME:home();break;
+        case VK_BROWSER_FORWARD:previous(true);break;
+        case VK_BROWSER_BACK:case VK_BACK:previous(shift);break;
         case VK_RETURN:
             if(cruising&&shift&&s.axis(world)>=100&&world.ids.contains(world.dimensions[s.axis(world)]))
                 enter(world.id(world.dimensions[s.axis(world)]));
@@ -667,8 +795,21 @@ struct App: Connections {
     }
     void tick(){
         auto now=GetTickCount64();
-        float dt=min(.08f,(now-last)*.001f);last=now;
+        auto elapsed=now-last;
+        float dt=min(.08f,elapsed*.001f);last=now;
+        if(journeys.recording()){
+            auto second=journeys.stamp/1000;
+            try{journeys.capture(moment());}catch(...){recordError();}
+            if(second!=journeys.stamp/1000)dirty=true;
+        }
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        if(journeys.replaying()){
+            if(!journeys.paused){
+                art.advance(dt);
+                replayTick(elapsed);
+            }
+            return;
+        }
         backgroundTick(dt);
         advance(dt);
         if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
@@ -711,15 +852,18 @@ struct App: Connections {
     Passage flight;
     ULONGLONG arrived=0;
     void wheel(P p,float ticks){
-        if(menu||drag.action!=Close)return;
+        if(journeys.replaying()||menu||drag.action!=Close)return;
         float x=clean?W:W-274;
         if(!inside({0,clean?0.f:60.f,x,clean?H:H-98},p))return;
-        if(ticks>0 && GetTickCount64()-arrived<350)return;
+        if(ticks>0&&GetTickCount64()-arrived<350&&(zoomGoal>0?zoomGoal:s.zoom)>=1)return;
         dirty=true;
         int target=-1;
         for(auto it=hits.rbegin();it!=hits.rend();++it){
             if(inside(it->rect,p)){
-                if(it->action!=NodeHit)return;
+                if(it->action!=NodeHit){
+                    if(!flight.active()&&ticks>0&&(zoomGoal>0?zoomGoal:s.zoom)>=1)return;
+                    break;
+                }
                 target=it->index;break;
             }
         }
@@ -728,20 +872,13 @@ struct App: Connections {
     }
     void travel(int target,float ticks){
         if(target==s.focus)target=-1;
+        // Retrace local zoom before starting a passage under the cursor.
+        if(!flight.active()&&ticks>0&&(zoomGoal>0?zoomGoal:s.zoom)<.9999f){
+            magnifyBy(powf(1.12f,ticks));zoomGoal=min(zoomGoal,1.f);return;
+        }
         if(flight.active()||(ticks>0&&target>=0)){
             zoomGoal=0;flight.scroll(target,ticks);
             selected=flight.target;
-            return;
-        }
-        if(ticks<0 && (zoomGoal>0?zoomGoal:s.zoom)<=1 && !history.empty()){
-            State child=s;
-            previous();
-            auto n=s.neighbors(world);
-            if(find(n.begin(),n.end(),child.focus)!=n.end()){
-                selected=child.focus;
-                flight={selected,1,clamp(1+ticks*.2f,0.f,.98f)};
-            }
-            arrival=1;
             return;
         }
         magnifyBy(powf(1.12f,ticks));
@@ -1075,7 +1212,7 @@ struct App: Connections {
             label(L"Explore a perspective",{x+25,y+10,x+420,y+58},22,white,true);
             const wchar_t* lines[]={
                 L"←  →     Select a point      Enter   Visit immediately",
-                L"↑  ↓     Travel in / out      Page Up / Page Down also work",
+                L"↑  ↓   Approach / zoom out    Ctrl+G   Toggle original links",
                 L"Five steps enter a point. Escape cancels a partial zoom.",
                 L"I K   Tilt      J L   Turn      + −   Magnify      R   Recenter",
                 L"W S   Forward / back      A D   Left / right      Q E   Down / up",
@@ -1083,15 +1220,16 @@ struct App: Connections {
                 L"O   Observer      P   Second observer      C   Compare",
                 L"B   Bookmarks      ↑ ↓   Navigate menu      Enter   Choose",
                 L"Space   Play / pause      , .   Step time      F   Speed      T   Trails",
-                L"Backspace   Back      Home   Restart      H   Hide panels",
+                L"Backspace   Back    Shift+Backspace   Forward    Home   Restart",
                 L"G or F11   Full screen      M   Inside / map      N   Point text",
                 L"Z / X   Previous / next five dimensions in this space",
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
                 L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
                 L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
                 L"F8   Readings    F9   Axes    Ctrl+B   Across books    Esc   Close",
-                L"Ctrl+Space   Background motion     Ctrl+D   Generated / art"};
-            for(auto t:lines){y+=25;label(t,{x+25,y+32,x+465,y+60},14,dim);}
+                L"Ctrl+Space   Background motion     Ctrl+D   Generated / art",
+                L"Ctrl+R   Record / stop     F10   Journeys     H   Hide panels"};
+            for(auto t:lines){y+=23;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
         }
@@ -1140,6 +1278,55 @@ struct App: Connections {
     }
     bool verifyPixels=false;
     unsigned long long sample=0;
+    void testJourneys(int destination){
+        auto dir=filesystem::temp_directory_path()/(L"JIP-test-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64()));
+        check(filesystem::create_directory(dir));
+        auto original=personal;personal=dir/L"test.jsonl";
+        home();draw();
+        int root=s.focus;
+        if(latest.point>=0){
+            check(s.sourceOnly&&s.inside&&s.view==0&&history.empty());
+            auto points=s.neighbors(world);
+            check(find(points.begin(),points.end(),destination)!=points.end());
+            for(int i:points)check(i>=world.originalCount);
+            for(auto& h:hits)if(h.action==NodeHit)check(h.index>=world.originalCount);
+            key('G',false,true);check(!s.sourceOnly);key('G',false,true);
+        }
+        // A retreat and immediate reversal over a live point must stay local.
+        auto hitPoint=find_if(hits.begin(),hits.end(),[&](auto h){return h.action==NodeHit&&h.index==destination;});
+        if(latest.point>=0){
+            check(hitPoint!=hits.end());
+            auto r=hitPoint->rect;P pointer{(r.left+r.right)/2,(r.top+r.bottom)/2};
+            arrived=GetTickCount64();wheel(pointer,-1);check(zoomGoal<1&&zoomGoal>0);
+            wheel(pointer,1);check(zoomGoal==1&&!flight.active()&&s.focus==root&&history.empty());
+            travel(destination,5);for(int j=0;j<100;j++)advance(.016f);
+            check(s.focus==destination&&s.inside);
+            wheel(pointer,-1);check(s.focus==destination&&zoomGoal<1&&history.size()==1);
+            key(VK_BACK);check(s.focus==root&&s.inside&&selected==destination);
+            key(VK_BROWSER_FORWARD);check(s.focus==destination);home();
+        }
+        key('R',false,true);check(journeys.recording());draw();
+        selected=destination;travel(destination,2);advance(.08f);
+        journeys.start-=100;journeys.capture(moment(),true);
+        auto midpoint=journeys.stamp;
+        journeys.start-=500;enter(destination);
+        s.view=2;s.compare=true;s.second=1;s.yaw=.76f;s.zoom=1.2f;s.pivots[2]=.34f;
+        key('R',false,true);check(!journeys.recording());
+        journeys.list(dir/L"Journeys",world);check(journeys.files.size()==1);
+        HWND dlg=CreateDialogParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
+        check(dlg&&SendDlgItemMessage(dlg,1001,LB_GETCOUNT,0,0)==1);
+        DestroyWindow(dlg);
+        home();replay(journeys.files.front());check(journeys.replaying()&&s.focus==root);
+        replayTick(midpoint);draw();check(flight.active()&&flight.target==destination&&flight.depth>0);
+        key(VK_SPACE);check(journeys.paused);key(VK_SPACE);
+        replayTick(journeys.duration);draw();
+        check(journeys.ended()&&s.focus==destination&&s.view==2&&s.compare&&s.pivots[2]==.34f&&s.yaw==.76f&&s.zoom==1.2f);
+        key(VK_ESCAPE);check(!journeys.replaying()&&s.focus==root);
+        replay(journeys.path);replayTick(journeys.duration);key(VK_RETURN);
+        check(!journeys.replaying()&&s.focus==destination);key(VK_BACK);check(s.focus==root);
+        filesystem::remove(journeys.path);filesystem::remove(dir/L"Journeys");filesystem::remove(dir);
+        personal=original;home();
+    }
     void testBackground(int id){
         reset();artOnly=clean=true;
         s.arrive(id);selected=id;draw();
@@ -1209,7 +1396,7 @@ struct App: Connections {
         if(!clean){
             box({0,0,W,60},0x0b1422);line({0,59},{W,59},edge);
             ring({27,30},12,gold);ring({32,30},8,sky);dot({26,30},3,white);
-            label(L"Journey in Perspectives",{52,0,256,59},17,white,true);
+
             button({253,13,315,47},L"Home",Start);
             button({325,13,458,47},world.observerTitle(s.view)+L"    ▾",ObserverA);
             button({468,13,558,47},L"Compare",Compare,s.compare);
@@ -1220,10 +1407,15 @@ struct App: Connections {
             panel(x);
             box({0,t,x,H},0x0b1422);line({0,t},{x,t},edge);
             button({15,t+9,80,t+39},L"‹  Back",Previous);
+            float left=92;
+            if(!forwardVisits.empty()){
+                button({85,t+9,167,t+39},L"Forward  ›",ForwardVisit);
+                left=175;
+            }
             S path;
             for(size_t i=history.size()>3?history.size()-3:0;i<history.size();i++)
-                path+=world.title(history[i].focus)+L"   /   ";
-            label(path+world.title(s.focus),{92,t+9,x-311,t+39},13,white,true);
+                path+=world.title(history[i].state.focus)+L"   /   ";
+            label(path+world.title(s.focus),{left,t+9,x-311,t+39},13,white,true);
             button({x-304,t+9,x-245,t+39},s.inside?L"Map M":L"In M",MapView);
             button({x-239,t+9,x-175,t+39},L"Text N",Detail,s.inside&&detail);
             button({x-169,t+9,x-109,t+39},full?L"Win G":L"Full G",Full);
@@ -1237,6 +1429,7 @@ struct App: Connections {
             label(to_wstring(lround(s.time*100))+L"%",{b+11,t+52,b+79,t+84},12,gold);
             button({x-76,t+52,x-15,t+84},L"Trails",Trails,trails);
         }else button({W-112,10,W-10,42},L"Controls   H",Hide);
+        journeyControls();
         if(menu){hits.clear();if(menu==6){photo(personal.parent_path()/L"original.jpg");notebook();}else popup();}
         HRESULT result=rt->EndDraw();
         if(result==D2DERR_RECREATE_TARGET){resize(hwnd);dirty=true;return;}
@@ -1263,8 +1456,10 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     case WM_ERASEBKGND:return 1;
     case WM_TIMER:a.checkLibrary();a.tick();if(a.dirty)a.draw();return 0;
     case WM_CHAR:a.character(wchar_t(wp));return 0;
+    case WM_SYSKEYDOWN:if(wp!=VK_F10)break;[[fallthrough]];
     case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0);return 0;
-    case WM_RBUTTONDOWN:a.looking=true;a.mouse=p;SetCapture(h);return 0;
+    case WM_XBUTTONDOWN:if(!a.menu&&!a.journeys.replaying())a.previous(HIWORD(wp)==XBUTTON2);return TRUE;
+    case WM_RBUTTONDOWN:if(a.journeys.replaying())return 0;a.looking=true;a.mouse=p;SetCapture(h);return 0;
     case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
     case WM_LBUTTONUP:case WM_RBUTTONUP:ReleaseCapture();return 0;
     case WM_CAPTURECHANGED:a.looking=false;a.drag.action=Close;return 0;
@@ -1279,6 +1474,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
         {POINT pt{short(LOWORD(lp)),short(HIWORD(lp))};ScreenToClient(h,&pt);
         a.wheel({pt.x/a.scale,pt.y/a.scale},GET_WHEEL_DELTA_WPARAM(wp)/120.f);}
         return 0;
+    case WM_CLOSE:if(a.journeys.recording())a.record();break;
     case WM_DESTROY:PostQuitMessage(0);return 0;
     }
     return DefWindowProc(h,msg,wp,lp);
@@ -1413,7 +1609,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.key(VK_NEXT);
             for(int i=0;i<4;i++)app.key(VK_DOWN,true);
             for(int i=0;i<100;i++)app.advance(.016f);
-            check(!app.flight.active()&&app.history.empty());
+            check(!app.flight.active()&&app.history.size()==1&&app.s.focus==first&&app.zoomGoal<1);
+            app.travel(first,1);check(app.zoomGoal==1);
+            app.s.yaw=.81f;app.key(VK_BACK);check(app.history.empty()&&app.selected==first);
+            app.key(VK_BACK,false,false,true);check(app.s.focus==first&&app.s.yaw==.81f);
+            app.key(VK_BACK);
             app.key('O');app.key(VK_DOWN);app.key(VK_RETURN);
             check(app.s.view==1&&app.menu==0);
             app.key('P');app.key(VK_UP);app.key(VK_RETURN);
@@ -1471,6 +1671,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.blendChanges=false;
             check(app.latest.point>=0);
             app.verifyPixels=true;
+            app.testJourneys(app.latest.point);
             app.openConnections();
             for(int category=0;category<3;category++){
                 app.kind=category;app.index=0;
@@ -1520,7 +1721,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             string text((istreambuf_iterator<char>(example)),{});
             int id=sources::apply(app.world,sources::record(winrt::to_hstring(text).c_str(),L"William",L"Drawing"));
             check(app.world.count()==104&&app.world.obs.size()==14);
-            app.testBackground(id);
+            app.testBackground(id);app.testJourneys(id);
             app.clean=app.artOnly=false;app.bankStart=100;
             for(int i=0;i<4;++i){
                 app.s.arrive(id+i);app.selected=id+i;app.s.view=10+i;
@@ -1528,7 +1729,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             }
             return 0;
         }
-        ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
+        app.home();ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
         if(S(args)==L"--sketch")app.key(VK_F2);
         if(S(args)==L"--library")app.key(VK_F6);
         if(S(args)==L"--latest"||S(args)==L"--latest --play"){

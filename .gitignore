@@ -13,3 +13,6 @@
 __pycache__/
 PerspectiveSources/
 *.res
+
+Journeys/
+*.jip

@@ -58,7 +58,7 @@ Dimension links come from explicit analysis relationships. Perspective pairs sho
 
 ## Inside a point
 
-The application starts full screen on the map. Press **M** to stand inside your starting point, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
+With an applied reading, launch and **Home** put you inside your own point facing the latest reading, using your perspective. The opening view keeps source terms and dimensions and hides the original demonstration neighbors. **Ctrl+G** toggles the original links. **F7** enters the reading with its own observer. Without an applied reading, the app opens on the original map. **M** switches between map and room. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
@@ -70,7 +70,7 @@ Imported points and terms open into a moving panorama. The point's name, dimensi
 
 Each original node keeps its illustration. The renderer wraps it across the forward hemisphere, blends an observer-specific neighbor into the rear hemisphere and shades the poles. This is a spherical projection of illustrations with a 3D network over it. The ten observer profiles share the paintings and differ in color, framing, direction, dimensional weighting and subject links.
 
-Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside your starting point, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
+In the original demo, press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside your starting point, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
 
 ## Add a perspective
 
@@ -104,11 +104,21 @@ Run the hidden Windows rendering check with `(Start-Process .\build\JourneyInPer
 
 The ten PNG sheets in `art` each contain four scenes. The node’s zero-based `art` index selects the sheet by integer division by four, then the panel in reading order. Both build paths copy these files. No online service is needed to view them.
 
+## Record and replay a journey
+
+Click **Record** or press **Ctrl+R**. Explore, then click **Stop recording** or press **Ctrl+R** again. Normal window close also saves an active recording. **Journeys** or **F10** opens a separate list with dates, durations and destinations. Double-click a journey or select it and choose **Replay**.
+
+- **Space** pauses or resumes replay independently of simulated time.
+- **Enter** or **Explore here** continues from the current frame. Back returns to the point you left before replay.
+- **Esc** exits replay and restores your previous view.
+
+Local files in %LOCALAPPDATA%\JourneyInPerspectives\Journeys store timed camera and scene state, including partial approaches, observer comparisons, time and pivots. No screen video, audio or book text is recorded. Playback uses the current library. Later changes to associations can change the scene. If point, perspective or dimension identifiers no longer match, replay is refused.
+
 ## Travel through a point
 
 Hover over a neighboring point or its label and scroll forward. The first wheel step locks onto that destination. Its own live network opens inside a curved lens as nearby points sweep outward. Pause halfway to look around, reverse the wheel to withdraw, or continue through (five standard wheel steps). Press Escape to cancel a partial approach.
 
-After arrival, scroll back at the default zoom to return or use Backspace. Scroll over empty space with no neighbor selected to adjust magnification. R recenters the camera. H gives the scene the full window. In Compare, each observer sees the same destination through its own projection.
+After arrival, scrolling backward widens your view within the same point. Scrolling forward restores normal zoom before approaching a neighbor. **Backspace** or **Back** restores the last visit, including its camera, observer, time and pivots. **Shift+Backspace** or **Forward** revisits the view you left. Mouse side buttons also work. Entering another point starts a new branch and clears Forward. Scroll over empty space with no neighbor selected to adjust magnification. R recenters the camera. H gives the scene the full window. In Compare, each observer sees the same destination through its own projection.
 
 The light filaments, shells and glints are generated at render time. Camera angle, observer, point and simulated time affect the surrounding light. These artistic cues are separate from the navigable points, which have name labels.
 
@@ -116,7 +126,7 @@ For a second build while the main window is open, run `cmd.exe /d /c build.cmd p
 
 ## Keyboard navigation
 
-Press **V** for the shortcut guide on laptops. Select a point with Left or Right. Tap Up or Page Up five times to fly inside, or hold the key to finish one passage. Down or Page Down reverses it. When the center is selected, the same keys magnify the view or retrace a visit. Enter jumps directly to the selected point. Escape cancels an approach.
+Press **V** for the shortcut guide on laptops. Select a point with Left or Right. Tap Up or Page Up five times to fly inside, or hold the key to finish one passage. Down or Page Down reverses it. When the center is selected, the same keys adjust magnification. Enter jumps directly to the selected point. Escape cancels an approach.
 
 | Keys | Action |
 | --- | --- |
