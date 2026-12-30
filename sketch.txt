@@ -1,0 +1,4 @@
+Relational field | Relation joins the Drawing to the person looking at it. A line connects the Physical field to the Felt field.
+Physical field | The Pencil presses Graphite into Paper. The Trace outlasts the Movement of the Hand.
+Felt field | Pressure changes with Breath. Attention returns to the instant before Contact.
+First distinction | A Point separates from the Paper. The Relational field gives it Meaning.

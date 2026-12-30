@@ -1,5 +1,6 @@
 #pragma once
 #include "panorama.h"
+#include "sources.h"
 
 // Private observer definitions reference stable names, never temporary menu rows.
 struct Perspectives:Panorama {
@@ -17,6 +18,11 @@ struct Perspectives:Panorama {
             try{
                 using namespace winrt::Windows::Data::Json;
                 auto j=JsonObject::Parse(winrt::to_hstring(row));
+                if(j.HasKey(L"source")){
+                    World next=w;
+                    sources::apply(next,j);
+                    w=move(next);continue;
+                }
                 S parent=j.GetNamedString(L"base").c_str(),name=j.GetNamedString(L"name").c_str();
                 auto it=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==parent;});
                 if(it==w.obs.end()||!uniqueName(w,name))continue;
@@ -25,6 +31,7 @@ struct Perspectives:Panorama {
                 if(!ids.empty())w.addObserver(name,int(it-w.obs.begin()),ids);
             }catch(const winrt::hresult_error&){continue;}
             catch(const out_of_range&){continue;}
+            catch(const CheckFailure&){continue;}
         }
     }
     bool createObserver(World& w,int base,const filesystem::path& file){

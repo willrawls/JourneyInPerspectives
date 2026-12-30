@@ -2,6 +2,22 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick William, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## From sketch to space
+
+**F2** opens a local photograph of the sketch. On first use choose a square JPG or PNG. Click a ring or use arrows and Enter. The four shortcuts are **1** Relation, **2** Paper, **3** Feeling and **4** Drawing. These are interpretive entry points. In Drawing, **F5** alternates between the original photo and the painting. Launch with `--sketch` to open the notebook directly.
+
+**F4** toggles axis cruise. Hold a key to pivot, or hold Shift with it to reverse. The sixteen keys run from 1 through 9, then 0, minus, equals, left bracket, right bracket, semicolon and apostrophe on a US keyboard. Multiple keys work together. **Z / X** page backward and forward. The panel shows key assignments, angles, and the selected point's strength along each axis. **R** resets pivots and camera in cruise. Toggle F4 off for regular number, bracket and zoom shortcuts. Bookmarks retain angles.
+
+Each pivot rotates the weighted coordinates in a plane before projection. Built-in axes pair with the next coordinate within their group, wrapping at 25. Added axes pair with successive informational coordinates. Inside a point the camera also turns with the pivot. Hidden groups stay off.
+
+## Adding a text source
+
+At the desired point, choose an observer with **O**, then press **F3**. Try the included sketch.txt. Each nonblank UTF-8 line becomes a point, an informational dimension and an observer derived from the active one. Write a short title followed by a vertical bar and an observation, or use ordinary text with the first 20 characters as its title. Duplicate titles get numbered. Import up to 128 observations of 2048 characters each per file, up to 512 KiB.
+
+The importer links each observation back to the current point. It matches whole names in the text against existing and newly created points, including later lines. Lines sharing a named existing subject also connect. Named dimensions gain emphasis. Imported rooms reuse linked artwork. This is local name matching, so use exact subject names for reliable links. The app opens the first new point and its perspective in cruise mode. Use O or P to revisit the perspectives.
+
+The photograph and source text stay under %LOCALAPPDATA%\JourneyInPerspectives in original.jpg and observers.jsonl. Importing the same file again adds another set. The public repository includes only the illustrative sample.
+
 ## Inside a point
 
 The application starts full screen on the map. Press **M** to stand inside William, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.

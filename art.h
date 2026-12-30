@@ -8,6 +8,7 @@
 struct Art {
     struct Tile { ComPtr<ID3D11ShaderResourceView> texture; };
     map<int,Tile> sheets;
+    bool useSketch=true;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
     ComPtr<ID3D11Buffer> constants;
@@ -60,6 +61,12 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
     float2 a=uv+offset+float2(0,roll*.13*uv.x);
     float2 b=rear-offset+float2(0,-roll*.12*rear.x);
     float3 front=subject.SampleLevel(linearClamp,panel(.5+a,tile.xy),0).rgb;
+    if(tile.x<0){
+        float2 page=float2(lon,-lat)/1.87;
+        float edge=max(abs(page.x),abs(page.y));
+        front=lerp(subject.SampleLevel(linearClamp,saturate(.5+page),0).rgb,
+            float3(.02,.035,.075),smoothstep(.47,.57,edge));
+    }
     float3 back=related.SampleLevel(linearClamp,panel(.5+b,tile.zw),0).rgb;
     float mix=smoothstep(-.19,.19,ray.z);
     float3 col=lerp(back,front,mix);
@@ -87,32 +94,39 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         desc.AddressU=desc.AddressV=desc.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
         desc.ComparisonFunc=D3D11_COMPARISON_NEVER;
         ok(device->CreateSamplerState(&desc,&sampler));
-        ComPtr<IWICImagingFactory> factory;
-        ok(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
         for(auto& node:world.nodes){
             if(node.art<0||sheets.contains(node.art/4))continue;
             int sheet=node.art/4;
             auto path=directory/(L"scene-"+to_wstring(sheet)+L".png");
-            ComPtr<IWICBitmapDecoder> decoder;
-            ok(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,&decoder));
-            ComPtr<IWICBitmapFrameDecode> frame;
-            ok(decoder->GetFrame(0,&frame));
-            ComPtr<IWICFormatConverter> rgba;
-            ok(factory->CreateFormatConverter(&rgba));
-            ok(rgba->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
-            D3D11_TEXTURE2D_DESC td{};
-            ok(rgba->GetSize(&td.Width,&td.Height));
-            check(td.Width>0&&td.Width<=8192&&td.Height>0&&td.Height<=8192);
-            vector<BYTE> bytes(size_t(td.Width)*td.Height*4);
-            ok(rgba->CopyPixels(nullptr,td.Width*4,UINT(bytes.size()),bytes.data()));
-            td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
-            td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
-            td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-            D3D11_SUBRESOURCE_DATA init{bytes.data(),td.Width*4,0};
-            ComPtr<ID3D11Texture2D> texture;
-            ok(device->CreateTexture2D(&td,&init,&texture));
-            ok(device->CreateShaderResourceView(texture.Get(),nullptr,&sheets[sheet].texture));
+            loadTile(device,path,sheet);
         }
+    }
+    void loadTile(ID3D11Device* device,const filesystem::path& path,int sheet){
+        ComPtr<IWICImagingFactory> factory;
+        ok(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
+        ComPtr<IWICBitmapDecoder> decoder;
+        ok(factory->CreateDecoderFromFilename(path.c_str(),nullptr,GENERIC_READ,WICDecodeMetadataCacheOnLoad,&decoder));
+        ComPtr<IWICBitmapFrameDecode> frame;
+        ok(decoder->GetFrame(0,&frame));
+        ComPtr<IWICFormatConverter> rgba;
+        ok(factory->CreateFormatConverter(&rgba));
+        ok(rgba->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
+        D3D11_TEXTURE2D_DESC td{};
+        ok(rgba->GetSize(&td.Width,&td.Height));
+        check(td.Width>0&&td.Width<=8192&&td.Height>0&&td.Height<=8192);
+        vector<BYTE> bytes(size_t(td.Width)*td.Height*4);
+        ok(rgba->CopyPixels(nullptr,td.Width*4,UINT(bytes.size()),bytes.data()));
+        td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
+        td.Format=DXGI_FORMAT_R8G8B8A8_UNORM;
+        td.Usage=D3D11_USAGE_IMMUTABLE;td.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init{bytes.data(),td.Width*4,0};
+        ComPtr<ID3D11Texture2D> texture;
+        ok(device->CreateTexture2D(&td,&init,&texture));
+        ok(device->CreateShaderResourceView(texture.Get(),nullptr,&sheets[sheet].texture));
+    }
+    void loadPhoto(ID3D11Device* device,const filesystem::path& path){
+        try{loadTile(device,path,-1);}
+        catch(...){sheets.erase(-1);}
     }
     void begin(Graphics& g){
         ComPtr<ID3D11Texture2D> buffer;
@@ -142,8 +156,10 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
             state.yaw,state.pitch,lens.turn*5,lens.turn,
             lens.tint.x,lens.tint.y,lens.tint.z,.87f,
             .5f*(a%2),.5f*((a/2)%2),.5f*(b%2),.5f*((b/2)%2)};
+        bool original=useSketch&&world.nodes[state.focus].name==L"Drawing"&&sheets.contains(-1);
+        if(original)args.ax=-1;
         ctx->UpdateSubresource(constants.Get(),0,nullptr,&args,0,0);
-        ID3D11ShaderResourceView* resources[]={sheets.at(a/4).texture.Get(),sheets.at(b/4).texture.Get()};
+        ID3D11ShaderResourceView* resources[]={sheets.at(original?-1:a/4).texture.Get(),sheets.at(b/4).texture.Get()};
         ctx->PSSetShaderResources(0,2,resources);
         ctx->Draw(3,0);
     }

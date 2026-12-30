@@ -4,13 +4,14 @@
 #include <shlobj.h>
 #include "perspectives.h"
 #include "art.h"
+#include "cruise.h"
 #include <functional>
 #include <sstream>
 
 enum Action {NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
-struct App: Perspectives {
+struct App: Cruise {
     Art art;
     filesystem::path personal;
     bool artOnly=false;
@@ -46,6 +47,7 @@ struct App: Perspectives {
     ULONGLONG last=0;
     const Node& node(int i) const{return world.nodes[i];}
     void reset(){
+        cruising=false;lastAxis=-1;bankStart=0;
         flight={};s=State{};s.focus=world.id(L"William");s.second=min(2,int(world.obs.size())-1);
         selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
     }
@@ -56,7 +58,9 @@ struct App: Perspectives {
             for(auto& m:marks){
                 out<<winrt::to_string(node(m.focus).name)<<'\n'<<m.view<<' '<<m.second<<' '<<m.compare<<' '<<m.frame;
                 for(auto w:m.weight)out<<' '<<w;
-                out<<' '<<m.time<<' '<<m.yaw<<' '<<m.pitch<<' '<<m.zoom<<' '<<m.eye.x<<' '<<m.eye.y<<' '<<m.eye.z<<' '<<m.bank<<' '<<m.inside<<'\n';
+                out<<' '<<m.time<<' '<<m.yaw<<' '<<m.pitch<<' '<<m.zoom<<' '<<m.eye.x<<' '<<m.eye.y<<' '<<m.eye.z<<' '<<m.bank<<' '<<m.inside;
+                for(auto [k,v]:m.pivots)out<<' '<<k<<' '<<v;
+                out<<'\n';
             }
             out.flush();
             if(!out)MessageBox(hwnd,L"Could not save local bookmarks.",L"Journey",MB_OK);
@@ -68,6 +72,8 @@ struct App: Perspectives {
                 for(auto& w:m.weight)stream>>w;
                 if(!(stream>>m.time>>m.yaw>>m.pitch>>m.zoom>>m.eye.x>>m.eye.y>>m.eye.z))continue;
                 if(stream>>m.bank){if(!(stream>>m.inside)||m.bank<0||m.bank>=5)continue;}
+                int k;float angle;
+                while(stream>>k>>angle)if(k>=0&&k<world.count()&&isfinite(angle))m.pivots[k]=angle;
                 auto it=world.ids.find(winrt::to_hstring(name).c_str());
                 if(it==world.ids.end()||m.view<0||m.second<0||max(m.view,m.second)>=int(world.obs.size())||
                    m.frame<0||m.frame>3||m.weight[m.frame]<=0||m.zoom<=0)continue;
@@ -112,6 +118,17 @@ struct App: Perspectives {
     }
     void click(P p,bool twice){
         dirty=true;
+        if(menu==6){
+            float size=min(W-340,H-70),x=(W-size-292)/2,y=(H-size)/2,l=x+size+32;
+            for(int i=0;i<4;i++){
+                float t=y+104+i*44.f;
+                P pin{x+pins[i].x*size,y+pins[i].y*size};
+                if(inside({l,t,l+250,t+38},p)||hypotf(pin.x-p.x,pin.y-p.y)<26){
+                    key('1'+i);return;
+                }
+            }
+            menu=0;return;
+        }
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
         if(it==hits.rend()){menu=0;return;}
         applyAction(*it,p,twice);
@@ -177,8 +194,61 @@ struct App: Perspectives {
             dirty=true;
         }else if(!menu&&(c=='y'||c=='Y')){beginObserver();dirty=true;}
     }
+    filesystem::path chooseFile(bool picture){
+        wchar_t path[32768]{};
+        OPENFILENAME picker{sizeof(picker)};
+        wchar_t exe[32768]{};
+        GetModuleFileName(nullptr,exe,32768);
+        auto folder=filesystem::path(exe).parent_path();
+        if(!picture)picker.lpstrInitialDir=folder.c_str();
+        picker.hwndOwner=hwnd;picker.lpstrFile=path;picker.nMaxFile=32768;
+        picker.lpstrFilter=picture?L"Sketch\0*.jpg;*.jpeg;*.png\0":L"UTF-8 observations\0*.txt;*.md\0";
+        picker.lpstrTitle=picture?L"Choose your original sketch":L"Add a source — one observation per line";
+        picker.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+        return GetOpenFileName(&picker)?filesystem::path(path):filesystem::path{};
+    }
+    void addSource(){
+        auto path=chooseFile(false);
+        if(path.empty())return;
+        try{
+            check(!personal.empty()&&filesystem::file_size(path)<=524288);
+            ifstream in(path,ios::binary);
+            string bytes((istreambuf_iterator<char>(in)),{});
+            check(bytes.find('\0')==string::npos&&MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes.data(),int(bytes.size()),nullptr,0)>0);
+            S text=winrt::to_hstring(bytes).c_str();
+            auto j=sources::record(text,world.obs[s.view].name,node(s.focus).name);
+            World next=world;
+            int first=sources::apply(next,j);
+            int count=int(next.nodes.size())-first;
+            S prompt=L"Add "+to_wstring(count)+L" points, dimensions and perspectives each?\n\nLinked to "+node(s.focus).name+
+                L" through "+world.obs[s.view].name+L". A copy of the text will be saved on this computer.";
+            if(MessageBox(hwnd,prompt.c_str(),L"Add source",MB_OKCANCEL)!=IDOK)return;
+            ofstream out(personal,ios::app);
+            out<<winrt::to_string(j.Stringify())<<'\n';out.flush();check(bool(out));
+            int view=int(world.obs.size());
+            bankStart=100+(world.count()-100)/16*16;
+            world=move(next);enter(first);s.view=view;s.weight[2]=1;
+            cruising=true;clean=artOnly=false;lastAxis=world.count()-count;
+        }catch(...){
+            MessageBox(hwnd,L"Could not load or save the source. Use UTF-8 text up to 512 KiB, with 1–128 nonempty lines of up to 2048 characters. Use Title | Observation or plain sentences.",L"Add source",MB_ICONWARNING);
+        }
+    }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(menu==6){
+            if(repeat)return;
+            if(k==VK_ESCAPE||k==VK_F2)menu=0;
+            if(k==VK_UP||k==VK_LEFT)hub=(hub+3)%4;
+            if(k==VK_DOWN||k==VK_RIGHT)hub=(hub+1)%4;
+            if(k==VK_RETURN||(k>='1'&&k<='4')){
+                if(k!=VK_RETURN)hub=int(k-'1');
+                int i=world.id(hubs[hub]);
+                enter(i);s.weight[node(i).group]=1;s.arrive(i);detail=true;artOnly=false;
+            }
+            if(k==VK_F3){menu=0;addSource();}
+            if(k==VK_F4){menu=0;cruising=true;clean=false;}
+            return;
+        }
         if(menu==5){
             int count=int(world.nodes.size());
             if(k==VK_ESCAPE)menu=0;
@@ -205,6 +275,32 @@ struct App: Perspectives {
                 applyAction({{},menu==4?Restore:Choose,menu==4?rowIndex-1:rowIndex},{});
             }
             return;
+        }
+        if(k==VK_F2){
+            if(repeat||personal.empty())return;
+            auto path=personal.parent_path()/L"original.jpg";
+            if(!photo(path)){
+                auto src=chooseFile(true);
+                if(src.empty())return;
+                error_code ec;
+                if(!photo(src)||!filesystem::copy_file(src,path,filesystem::copy_options::skip_existing,ec)){
+                    MessageBox(hwnd,L"Could not save the local sketch.",L"Sketch",MB_ICONWARNING);return;
+                }
+            }
+            if(!art.sheets.contains(-1))art.loadPhoto(device.Get(),path);
+            menu=6;return;
+        }
+        if(k==VK_F5){if(!repeat)art.useSketch=!art.useSketch;return;}
+        if(k==VK_F3){if(!repeat)addSource();return;}
+        if(k==VK_F4){if(!repeat){cruising=!cruising;clean=false;}return;}
+        if(cruising){
+            if(k=='Z'||k=='X'){if(!repeat)pageCruise(world.count(),k=='X');return;}
+            if(k=='R')s.pivots.clear();
+            for(int i=0;i<16;i++)if(k==WPARAM(keys[i])){
+                if(!repeat&&bankStart+i<nextBank(world.count()))
+                    pivot(s,bankStart+i,GetKeyState(VK_SHIFT)<0?-.06f:.06f);
+                return;
+            }
         }
         // Remote clients may deliver a complete tap between timer frames.
         if(!repeat&&!flight.active()){
@@ -303,6 +399,9 @@ struct App: Perspectives {
         if(arrival<1){arrival=min(1.f,arrival+dt*2.6f);dirty=true;}
         if(playing){s.time=fmodf(s.time+1+speed*dt/36,1);dirty=true;}
         auto down=[](int key){return int(GetKeyState(key)<0);};
+        if(cruising&&!menu)for(int k=bankStart;k<nextBank(world.count());k++){
+            if(down(keys[k-bankStart])){pivot(s,k,dt*(down(VK_SHIFT)?-1.15f:1.15f));dirty=true;}
+        }
         V v{float(down('D')-down('A')),float(down('E')-down('Q')),float(down('W')-down('S'))};
         if(!menu&&!flight.active()&&v.length()>0){
             moveBy(v,dt*.75f);
@@ -587,6 +686,7 @@ struct App: Perspectives {
         auto& n=node(selected);
         float l=x+20,b=W-20;
         auto row=[&](float y,float height=24){return R{l,y,b,y+height};};
+        if(cruising){instruments(world,s,selected,l,b);return;}
         label(selected==s.focus?L"CURRENT POINT":L"SELECTED POINT",row(74),11,dim,true);
         label(n.name,row(99,34),24,colors[n.group],true);
         label(n.note,row(142,65),13,white,false,false,true);
@@ -615,7 +715,7 @@ struct App: Perspectives {
             box({b-74,y+10,b-74+n.c[k]*74,y+13},c,2);
         }
         if(H>762)label(L"← →   Select     ↑ ↓   Travel\nEnter   Visit      V   All shortcuts",row(699,52),13,gold,true,false,true);
-        if(H>704)label(L"Click a space name to switch axes.\nDrag its slider to zero to hide it.",row(643,50),12,dim,false,false,true);
+        if(H>704)label(L"F2   Sketch      F3   Add source\nF4   Cruise through 16 axes",row(643,50),12,dim,false,false,true);
     }
     void popup(){
         if(!menu)return;
@@ -641,9 +741,10 @@ struct App: Perspectives {
                 L"G or F11   Full screen      M   Inside / map      N   Point text",
                 L"Z / X   Previous / next five dimensions in this space",
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
-                L"9   Follow the primary observer’s featured connection",
+                L"9   Follow connection     F2   Sketch     F3   Add source",
+                L"F4   Axis cruise     Shift   Reverse     Z / X   Change bank",
                 L"F1 or V   Help      Esc   Close menu or cancel travel"};
-            for(auto t:lines){y+=28;label(t,{x+25,y+32,x+465,y+60},14,dim);}
+            for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
         }
@@ -701,6 +802,15 @@ struct App: Perspectives {
         s.yaw=3.14159265f;draw();check(first!=sample);
         s.compare=true;artOnly=false;clean=false;draw();
         flight={world.id(L"Signal"),.6f,.6f};draw();
+        flight={};key(VK_F4);draw();first=sample;key('1');draw();check(first!=sample);
+        if(filesystem::exists(personal.parent_path()/L"original.jpg")){
+            check(art.sheets.contains(-1));
+            s.arrive(world.id(L"Drawing"));selected=s.focus;clean=artOnly=true;draw();first=sample;
+            key(VK_F5);draw();check(first!=sample);key(VK_F5);
+            key(VK_F2);check(menu==6&&sketch);draw();first=sample;
+            key(VK_DOWN);draw();check(first!=sample);
+            key(VK_RETURN);check(s.inside&&s.focus==world.id(L"Paper"));
+        }
     }
     void draw(){
         if(!rt||IsIconic(hwnd))return;
@@ -746,7 +856,7 @@ struct App: Perspectives {
             label(to_wstring(lround(s.time*100))+L"%",{b+11,t+52,b+79,t+84},12,gold);
             button({x-76,t+52,x-15,t+84},L"Trails",Trails,trails);
         }else button({W-112,10,W-10,42},L"Controls   H",Hide);
-        if(menu){hits.clear();popup();}
+        if(menu){hits.clear();if(menu==6){photo(personal.parent_path()/L"original.jpg");notebook();}else popup();}
         HRESULT result=rt->EndDraw();
         if(result==D2DERR_RECREATE_TARGET){resize(hwnd);dirty=true;return;}
         ok(result);if(verifyPixels)sample=signature();else ok(chain->Present(1,0));
@@ -832,6 +942,35 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             check(custom.obs.size()==11&&test.theme(custom,10)==custom.id(L"Signal"));
             test.setWeight(custom,2,0);check(test.theme(custom,10)!=custom.id(L"Signal"));
             check(app.world.obs.size()==10);
+            auto source=sources::record(L"Linework | Pressure on Paper changes Shading.\nShading | Light and Graphite.\nTone | Light on Paper.",L"Atlas",L"Drawing");
+            World expanded=app.world;
+            int firstImported=sources::apply(expanded,source);
+            check(expanded.count()==103&&expanded.obs.size()==13&&firstImported==40);
+            auto linked=[&](int a,int b){
+                auto& links=expanded.nodes[a].links;
+                return find(links.begin(),links.end(),b)!=links.end();
+            };
+            check(linked(firstImported,firstImported+1)&&linked(firstImported+1,firstImported)&&linked(firstImported,firstImported+2));
+            check(linked(firstImported,expanded.id(L"Paper"))&&linked(expanded.id(L"Paper"),firstImported));
+            for(auto& n:expanded.nodes)check(n.c.size()==103);
+            for(auto& o:expanded.obs)check(o.gain.size()==103);
+            auto more=sources::record(L"Shadow | Shading and Time",L"Tone",L"Linework");
+            sources::apply(expanded,more);
+            check(linked(firstImported+3,firstImported+1)&&expanded.obs.back().gain[103]==1);
+            {ofstream f(temp);f<<winrt::to_string(source.Stringify())<<'\n'<<winrt::to_string(more.Stringify())<<'\n';}
+            custom=app.world;app.loadObservers(custom,temp);filesystem::remove(temp);
+            check(custom.dimensions==expanded.dimensions&&custom.obs.back().gain==expanded.obs.back().gain);
+            State probe;
+            auto original=probe.point(custom,firstImported,10,0);
+            app.pivot(probe,100,.4f);check((probe.point(custom,firstImported,10,0)-original).length()>.001f);
+            app.pivot(probe,100,-.4f);check(probe.pivots.empty());
+            app.key(VK_F4);check(app.cruising);
+            for(int k:app.keys)app.key(k);
+            check(app.s.pivots.size()==16);
+            app.key('R');check(app.s.pivots.empty());
+            app.key('Z');check(app.bankStart==96);app.key('X');check(app.bankStart==0);
+            app.pageCruise(104,false);check(app.bankStart==100&&app.nextBank(104)==104);
+            app.reset();
             app.key('M');check(app.s.inside);app.key('Z');check(app.s.bank==4);
             app.key('X');check(app.s.bank==0);
             app.key('N');check(!app.detail);app.key('M');check(!app.s.inside);app.reset();
@@ -887,8 +1026,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
             app.personal=dir/L"observers.jsonl";
-            app.loadObservers(app.world,app.personal);
-            app.file=dir/L"views.txt";app.bookmarks(false);
+            if(!render){
+                app.loadObservers(app.world,app.personal);
+                app.file=dir/L"views.txt";app.bookmarks(false);
+            }
         }
         WNDCLASS wc{};wc.style=CS_DBLCLKS;wc.hInstance=instance;wc.lpfnWndProc=windowProc;
         wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName=L"JourneyInPerspectives";
@@ -901,8 +1042,23 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         check(app.hwnd!=nullptr);
         app.init(app.hwnd);
         app.art.load(app.device.Get(),filesystem::path(path).parent_path()/L"art",app.world);
-        if(render){app.renderTests();return 0;}
-        ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();app.draw();SetTimer(app.hwnd,1,16,nullptr);
+        if(!app.personal.empty())app.art.loadPhoto(app.device.Get(),app.personal.parent_path()/L"original.jpg");
+        if(render){
+            app.renderTests();
+            ifstream example(filesystem::path(path).parent_path()/L"sketch.txt");
+            string text((istreambuf_iterator<char>(example)),{});
+            int id=sources::apply(app.world,sources::record(winrt::to_hstring(text).c_str(),L"William",L"Drawing"));
+            check(app.world.count()==104&&app.world.obs.size()==14);
+            app.clean=app.artOnly=false;app.bankStart=100;
+            for(int i=0;i<4;++i){
+                app.s.arrive(id+i);app.selected=id+i;app.s.view=10+i;
+                app.draw();app.key('1'+i);app.draw();
+            }
+            return 0;
+        }
+        ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
+        if(S(args)==L"--sketch")app.key(VK_F2);
+        app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
         return int(msg.wParam);

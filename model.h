@@ -14,7 +14,7 @@
 
 using namespace std;
 using S = wstring;
-using Channels = array<float,100>;
+using Channels = vector<float>;
 using Weights = array<float,4>;
 inline constexpr auto groups = array{L"Physical",L"Somatic",L"Informational",L"Subjective"};
 inline constexpr auto axes = array{
@@ -39,7 +39,7 @@ L"Memory",L"Familiarity",L"Empathy",L"Belonging",L"Desire",
 L"Purpose",L"Value",L"Preference",L"Expectation",L"Choice",
 L"Reflection",L"Insight",L"Imagination",L"Continuity",L"Presence"
 };
-static_assert(axes.size()==Channels{}.size());
+static_assert(axes.size()==100);
 struct V {
     float x=0,y=0,z=0;
     V operator+(V b) const {return {x+b.x,y+b.y,z+b.z};}
@@ -63,7 +63,7 @@ inline void check(bool ok,source_location at=source_location::current()){
 Channels decode(S s){
     check(s.size()==100||s.size()==16);
     bool legacy=s.size()==16;
-    Channels c{};
+    Channels c(100);
     for(int i=0;i<int(s.size());++i){
         auto k=S(L"0123456789abcdef").find(s[i]);
         check(k<16);
@@ -72,6 +72,9 @@ Channels decode(S s){
     return c;
 }
 struct World {
+    vector<S> dimensions{axes.begin(),axes.end()};
+    int count()const{return int(dimensions.size());}
+    static int group(int k){return k<100?k/25:2;}
     vector<Node> nodes;
     vector<Observer> obs;
     map<S,int> ids;
@@ -126,7 +129,7 @@ struct World {
         for(auto i:subjects)color=color+hue[nodes.at(i).group]*unit;
         o.tint=o.tint*.3f+color*.7f;
         o.turn=.45f*o.turn+.5f*sinf(float(subjects.front()+1));
-        for(int k=0;k<100;k++){
+        for(int k=0;k<count();k++){
             float sum=0;
             for(int i:subjects)sum+=nodes[i].c[k]*unit;
             o.gain[k]=.45f*o.gain[k]+.55f*sum;
@@ -136,19 +139,30 @@ struct World {
     // Four groups of 25 channels, five labeled axes per page.
     static V basis(int axis,int page){
         constexpr V unit[]={{1,0,0},{0,1,0},{0,0,1},{-.68f,.46f,-.57f},{.52f,.77f,-.37f}};
-        int offset=(axis/5-page+20)%20;
+        int offset=axis<100?(axis/5-page+20)%20:axis/5-page+20;
         return unit[axis%5].rotate(offset*1.37f,offset*.81f);
     }
-    V project(int i,int view,int page,const Weights& w,float t) const {
+    V project(int i,int view,int page,const Weights& w,float t,const map<int,float>& pivots) const {
         V sum;
-        for(int k=0;k<100;k++){
-            if(w[k/25]==0) continue;
+        Channels values(count());
+        for(int k=0;k<count();k++){
+            if(w[group(k)]==0) continue;
             float v=nodes[i].c[k]-.5f;
             // A deterministic illustrative history, independent of wall time.
             float phase=i*1.73f+k*2.3f;
             v+=.15f*(sinf(phase+t*6.283185f)-sinf(phase));
-            float gain=obs[view].gain[k]*w[k/25]*(k/5==page?1.55f:.33f);
-            sum=sum+basis(k,page)*(v*gain);
+            float gain=obs[view].gain[k]*w[group(k)]*(k/5==page?1.55f:.33f);
+            values[k]=v*gain;
+        }
+        // Rotate within a coordinate plane before projecting into the scene.
+        for(auto [k,angle]:pivots){
+            int j=k<100?k/25*25+(k+1)%25:50+(k-100)%25;
+            float a=values[k],b=values[j],c=cosf(angle),sn=sinf(angle);
+            values[k]=a*c-b*sn;
+            values[j]=a*sn+b*c;
+        }
+        for(int k=0;k<count();++k){
+            sum=sum+basis(k,page)*values[k];
         }
         return sum;
     }
@@ -160,6 +174,7 @@ struct State {
     int page()const{return 5*frame+bank;}
     Weights weight={1,.8f,1,.75f};
     float time=0,yaw=.55f,pitch=.31f,zoom=1;
+    map<int,float> pivots;
     V eye;
     bool visible(const World& world,int i)const{return weight[world.nodes[i].group]>0;}
     void setWeight(const World& world,int g,float value){
@@ -188,7 +203,7 @@ struct State {
         for(int i:neighbors(world)){
             auto& n=world.nodes[i];
             float score=0;
-            for(int k=0;k<100;k++)score+=o.gain[k]*weight[k/25]*n.c[k]*.009f;
+            for(int k=0;k<world.count();k++)score+=o.gain[k]*weight[World::group(k)]*n.c[k]*(.9f/world.count());
             for(int j=0;j<int(o.subjects.size());j++){
                 int subject=o.subjects[j];
                 if(!visible(world,subject))continue;
@@ -206,7 +221,7 @@ struct State {
         float az=j*6.2831853f/float(links.size())+world.obs[observer].turn*.84f;
         float el=.72f*sinf(j*2.4f);
         V base{sinf(az)*cosf(el),sinf(el),cosf(az)*cosf(el)};
-        V delta=world.project(i,observer,page(),weight,t)-world.project(focus,observer,page(),weight,t);
+        V delta=world.project(i,observer,page(),weight,t,pivots)-world.project(focus,observer,page(),weight,t,pivots);
         return base*2.7f+delta*(1.35f/(.7f+delta.length()));
     }
     V camera(V v)const{return (v-eye).rotate(-yaw,-pitch);}
@@ -219,7 +234,7 @@ struct State {
         focus=i;inside=true;eye={};yaw=pitch=0;zoom=1;
     }
     V point(const World& world,int i,int observer,float t)const{
-        V p=world.project(i,observer,page(),weight,t)-world.project(focus,observer,page(),weight,t);
+        V p=world.project(i,observer,page(),weight,t,pivots)-world.project(focus,observer,page(),weight,t,pivots);
         float d=p.length();
         if(d>.0001f) p=p*((.58f+.53f*tanhf(d))/d);
         return p.rotate(yaw,pitch)-eye;
