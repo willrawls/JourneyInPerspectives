@@ -125,6 +125,25 @@ struct App: Connections {
             MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Replay",MB_ICONWARNING);
         }
     }
+    filesystem::path recordingDir()const{
+        return journeyFolder(personal.parent_path(),activeCollection);
+    }
+    void ensureTours(int extra=0){
+        if(extra||(!activeCollection.empty()&&collections.contains(activeCollection)))
+            generateTours(world,recordingDir(),activeCollection,extra);
+    }
+    void recycleJourney(const filesystem::path& targetPath){
+        check(targetPath.extension()==L".jip"&&filesystem::is_regular_file(targetPath)&&!filesystem::is_symlink(targetPath));
+        winrt::com_ptr<IFileOperation> op;
+        winrt::check_hresult(CoCreateInstance(CLSID_FileOperation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(op.put())));
+        winrt::check_hresult(op->SetOwnerWindow(hwnd));
+        winrt::check_hresult(op->SetOperationFlags(FOFX_RECYCLEONDELETE|FOF_ALLOWUNDO|FOF_WANTNUKEWARNING|FOF_NOCONFIRMATION|FOF_SILENT|FOF_NOERRORUI));
+        winrt::com_ptr<IShellItem> item;
+        winrt::check_hresult(SHCreateItemFromParsingName(targetPath.c_str(),nullptr,IID_PPV_ARGS(item.put())));
+        winrt::check_hresult(op->DeleteItem(item.get(),nullptr));
+        winrt::check_hresult(op->PerformOperations());
+        check(!filesystem::exists(targetPath));
+    }
     void recordError(){
         if(journeys.recording())journeys.out.close();
         journeys.out.clear();
@@ -136,7 +155,7 @@ struct App: Connections {
             if(journeys.recording())journeys.finish(world,moment());
             else{
                 check(!personal.empty());
-                journeys.begin(personal.parent_path()/L"Journeys",moment());
+                journeys.begin(recordingDir(),moment());
             }
         }catch(...){recordError();}
     }
@@ -146,15 +165,41 @@ struct App: Connections {
         browsing=true;
         try{
             check(!personal.empty());
-            journeys.list(personal.parent_path()/L"Journeys",world);
-            auto choice=DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
-            check(choice!=-1);
-            if(choice==-2)record();
-            if(choice<=-3){
-                try{launchPdf(recordedReading(journeys.files.at(size_t(-choice-3))));}
-                catch(...){MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Interpret",MB_ICONWARNING);}
+            journeys.earlier=false;
+            journeys.collection=activeCollection;
+            journeys.canGenerate=activeCollection.empty()||collections.contains(activeCollection);
+            bool seed=true;
+            for(;;){
+                auto earlier=journeys.earlier;
+                if(seed){
+                    try{ensureTours();}
+                    catch(...){MessageBox(hwnd,L"Could not generate the starter journeys. Check the collection and available disk space.",L"Journeys",MB_ICONWARNING);}
+                    seed=false;
+                }
+                journeys.list(earlier?personal.parent_path()/L"Journeys":recordingDir(),world);
+                auto choice=DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
+                check(choice!=-1);
+                if(earlier!=journeys.earlier)continue;
+                if(journeys.requested){
+                    auto oldPointer=SetCursor(LoadCursor(nullptr,IDC_WAIT));
+                    try{ensureTours(journeys.requested);}
+                    catch(...){MessageBox(hwnd,L"Could not finish generating journeys. Check available disk space.",L"Journeys",MB_ICONWARNING);}
+                    SetCursor(oldPointer);
+                    continue;
+                }
+                if(journeys.removeIndex>=0){
+                    try{recycleJourney(journeys.files.at(journeys.removeIndex));}
+                    catch(...){MessageBox(hwnd,L"Could not move the recording to the Recycle Bin.",L"Journeys",MB_ICONWARNING);}
+                    continue;
+                }
+                if(choice==-2)record();
+                if(choice<=-3){
+                    try{launchPdf(recordedReading(journeys.files.at(size_t(-choice-3))));}
+                    catch(...){MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Interpret",MB_ICONWARNING);}
+                }
+                if(choice>0)replay(journeys.files.at(size_t(choice-1)));
+                break;
             }
-            if(choice>0)replay(journeys.files.at(size_t(choice-1)));
         }catch(...){MessageBox(hwnd,L"Could not open saved journeys.",L"Journeys",MB_ICONWARNING);}
         browsing=false;dirty=true;
     }
@@ -629,6 +674,9 @@ struct App: Connections {
             JsonArray observations;
             JsonObject sessionInfo,names;
             if(exporting){
+                ensureTours();
+                if(!activeCollection.empty())
+                    sessionInfo.SetNamedValue(L"journeyFolder",JsonValue::CreateStringValue(recordingDir().filename().wstring()));
                 World graph;graph.load(dir/L"universe.json");
                 auto prior=latest;
                 try{loadObservers(graph,personal,true,&observations);}
@@ -684,10 +732,16 @@ struct App: Connections {
         cruising=dirty=true;detail=world.terms.empty();artOnly=clean=false;
     }
     void selectCollection(const S& name,analysis::Entry entry){
-        activateCollection(name,entry);
+        if(entry.point>=0)activateCollection(name,entry);
+        else{activeCollection=name;latest=entry;}
         ofstream out(personal.parent_path()/L"selected-collection.txt",ios::binary);
         out<<winrt::to_string(name);
-        openReading(entry);
+        if(entry.point>=0)openReading(entry);
+        else{home();dirty=true;}
+    }
+    bool emptyCollection(const S& name)const{
+        return !name.empty()&&name!=L"."&&name!=L".."&&name.find_first_of(L"/\\:")==S::npos&&
+            filesystem::is_directory(personal.parent_path()/L"PerspectiveSources"/name/L"Originals");
     }
     void checkLibrary(){
         if(browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
@@ -704,6 +758,9 @@ struct App: Connections {
             if(record.HasKey(L"exploreCollection")){
                 S name=record.GetNamedString(L"exploreCollection").c_str();
                 filesystem::remove(session,ec);
+                if(!collections.contains(name)&&emptyCollection(name)){
+                    selectCollection(name,{-1,-1,-1});return;
+                }
                 if(!collections.contains(name)){
                     MessageBox(hwnd,L"Reopen Journey to load this collection's saved reading.",L"Collections",MB_ICONINFORMATION);
                     return;
@@ -1659,10 +1716,14 @@ struct App: Connections {
         journeys.start-=500;enter(destination);
         s.view=2;s.compare=true;s.second=1;s.yaw=.76f;s.zoom=1.2f;s.pivots[2]=.34f;
         key('R',false,true);check(!journeys.recording());
-        journeys.list(dir/L"Journeys",world);check(journeys.files.size()==1);
+        journeys.list(recordingDir(),world);check(journeys.files.size()==1);
         HWND dlg=CreateDialogParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(102),hwnd,Journeys::dialog,LPARAM(&journeys));
         check(dlg&&SendDlgItemMessage(dlg,1001,LB_GETCOUNT,0,0)==1);
         check(IsWindowEnabled(GetDlgItem(dlg,1004)));
+        check(IsWindowEnabled(GetDlgItem(dlg,1005))&&IsWindowEnabled(GetDlgItem(dlg,1006)));
+        HWND countDialog=CreateDialog(GetModuleHandle(nullptr),MAKEINTRESOURCE(104),hwnd,Journeys::quantity);
+        check(countDialog&&GetDlgItemInt(countDialog,1104,nullptr,FALSE)==4);
+        DestroyWindow(countDialog);
         DestroyWindow(dlg);
         auto stops=recordedReading(journeys.files.front()).GetNamedArray(L"stops");
         check(stops.Size()==2&&stops.GetObjectAt(0).GetNamedString(L"observer")==L"You");
@@ -1679,7 +1740,7 @@ struct App: Connections {
         key(VK_ESCAPE);check(!journeys.replaying()&&s.focus==root);
         replay(journeys.path);replayTick(journeys.duration);key(VK_RETURN);
         check(!journeys.replaying()&&s.focus==destination);key(VK_BACK);check(s.focus==root);
-        filesystem::remove(journeys.path);filesystem::remove(dir/L"Journeys");filesystem::remove(dir);
+        filesystem::remove(journeys.path);filesystem::remove(recordingDir());filesystem::remove(dir/L"Journeys");filesystem::remove(dir);
         personal=original;home();
     }
     void testBackground(int id){
@@ -2067,10 +2128,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.personal=dir/L"observers.jsonl";
             if(!render||verifyBook){
                 app.loadObservers(app.world,app.personal,edition);
+                if(edition)app.activeCollection.clear();
                 if(!testing){
                     ifstream selection(dir/L"selected-collection.txt",ios::binary);
                     string name;
                     if(getline(selection,name)&&name.size()<512){
+                        S picked=winrt::to_hstring(name).c_str();
+                        if(!app.collections.contains(picked)&&app.emptyCollection(picked)){
+                            app.activeCollection=picked;app.latest={-1,-1,-1};
+                        }
                         for(auto& [owner,entry]:app.collections)
                             if(winrt::to_string(owner)==name){app.activeCollection=owner;app.latest=entry;break;}
                     }
@@ -2126,6 +2192,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             check(app.latest.point>=0);
             check(!app.collections.empty());
             for(auto& [owner,entry]:app.collections){
+                testGeneratedTours(app.world,owner);
                 app.openReading(entry);
                 check(app.s.focus==entry.point&&app.s.view==entry.view&&app.s.attention==entry.dimension);
             }

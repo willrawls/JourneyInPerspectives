@@ -9,6 +9,36 @@ import story
 
 
 class PackageLayoutTests(unittest.TestCase):
+    def test_only_current_recordings_are_preselected(self):
+        import tkinter as tk
+        from unittest.mock import patch
+
+        def lists(parent):
+            for child in parent.winfo_children():
+                if isinstance(child, tk.Listbox):
+                    yield child
+                yield from lists(child)
+
+        def inspect(win):
+            try:
+                box=next(lists(win))
+                self.assertEqual(box.size(),2)
+                self.assertIn("current",box.get(0))
+                self.assertIn("legacy",box.get(1))
+                self.assertEqual(box.curselection(),(0,))
+            finally:
+                win.destroy()
+
+        with TemporaryDirectory() as tmp, patch.dict("os.environ",LOCALAPPDATA=tmp), patch.object(tk.Tk,"mainloop",inspect):
+            home=Path(tmp)
+            for file in ("collection-1/current.jip","collection-2/other.jip","legacy.jip"):
+                target=home/"Journeys"/file
+                target.parent.mkdir(parents=True,exist_ok=True)
+                target.touch()
+            session=home/"session.json"
+            session.write_text('{"observations":[],"journeyFolder":"collection-1"}',encoding="utf-8")
+            sharing.main("export",session)
+
     def test_two_rows_stay_visible_during_resize(self):
         import tkinter as tk
         import time

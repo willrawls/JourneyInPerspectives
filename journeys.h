@@ -134,6 +134,9 @@ struct Journeys {
     static S timeLabel(ULONGLONG ms){
         return to_wstring(ms/60000)+L":"+(ms/1000%60<10?L"0":L"")+to_wstring(ms/1000%60);
     }
+    S collection;
+    bool earlier=false,canGenerate=true;
+    int requested=0,removeIndex=-1;
     vector<Path> files;
     vector<S> descriptions;
     void list(const Path& dir,const World& w){
@@ -141,7 +144,9 @@ struct Journeys {
         if(!filesystem::exists(dir))return;
         for(auto& e:filesystem::directory_iterator(dir))
             if(e.is_regular_file()&&e.path().extension()==L".jip")files.push_back(e.path());
-        sort(files.rbegin(),files.rend());
+        sort(files.rbegin(),files.rend(),[](const Path& a,const Path& b){
+            return filesystem::last_write_time(a)<filesystem::last_write_time(b);
+        });
         for(auto& file:files){
             ifstream f(file);string tag;int n,v,a,last;uint64_t id,ms;
             S title=file.stem().wstring();
@@ -150,18 +155,66 @@ struct Journeys {
             descriptions.push_back(title);
         }
     }
+    static INT_PTR CALLBACK quantity(HWND h,UINT msg,WPARAM wp,LPARAM){
+        if(msg==WM_INITDIALOG){
+            SetDlgItemInt(h,1104,4,FALSE);
+            SendDlgItemMessage(h,1104,EM_SETSEL,0,-1);
+            return TRUE;
+        }
+        if(msg!=WM_COMMAND)return FALSE;
+        if(LOWORD(wp)==IDCANCEL){EndDialog(h,0);return TRUE;}
+        if(LOWORD(wp)!=IDOK)return FALSE;
+        BOOL valid=FALSE;
+        auto n=GetDlgItemInt(h,1104,&valid,FALSE);
+        if(valid&&n>=1&&n<=32)EndDialog(h,n);
+        else MessageBox(h,L"Enter a number from 1 to 32.",L"Journey count",MB_ICONINFORMATION);
+        return TRUE;
+    }
     static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(msg==WM_INITDIALOG){
-            auto& items=reinterpret_cast<Journeys*>(lp)->descriptions;
-            for(auto& title:items)SendDlgItemMessage(h,1001,LB_ADDSTRING,0,LPARAM(title.c_str()));
+            auto& data=*reinterpret_cast<Journeys*>(lp);
+            SetWindowLongPtr(h,DWLP_USER,lp);
+            data.requested=0;data.removeIndex=-1;
+            auto& items=data.descriptions;
+            S title=L"Journeys";
+            if(!data.collection.empty())title+=L"   /   "+(data.earlier?S(L"Earlier journeys"):data.collection);
+            title+=L"   ("+to_wstring(items.size())+L")";
+            SetWindowText(h,title.c_str());
+            if(data.collection.empty())ShowWindow(GetDlgItem(h,1007),SW_HIDE);
+            SetDlgItemText(h,1007,data.earlier?L"Back to collection":L"Earlier journeys");
+            EnableWindow(GetDlgItem(h,1003),!data.earlier);
+            EnableWindow(GetDlgItem(h,1005),!data.earlier&&data.canGenerate);
+            EnableWindow(GetDlgItem(h,1006),!items.empty());
+            SendDlgItemMessage(h,1001,LB_SETHORIZONTALEXTENT,1500,0);
+            for(auto& row:items)SendDlgItemMessage(h,1001,LB_ADDSTRING,0,LPARAM(row.c_str()));
             if(items.empty()){
-                SetDlgItemText(h,1002,L"No journeys yet. Start recording, explore, then click Stop.");
+                SetDlgItemText(h,1002,data.earlier?L"No earlier journeys.":data.canGenerate?L"No journeys yet. Record or generate a journey.":L"Apply a reading to generate journeys for this collection.");
                 EnableWindow(GetDlgItem(h,IDOK),FALSE);
                 EnableWindow(GetDlgItem(h,1004),FALSE);
             }else SendDlgItemMessage(h,1001,LB_SETCURSEL,0,0);
             return TRUE;
         }
+        if(msg==WM_VKEYTOITEM&&LOWORD(wp)==VK_DELETE){
+            SendMessage(h,WM_COMMAND,1006,0);
+            return TRUE;
+        }
         if(msg!=WM_COMMAND)return FALSE;
+        auto& data=*reinterpret_cast<Journeys*>(GetWindowLongPtr(h,DWLP_USER));
+        if(LOWORD(wp)==1007){data.earlier=!data.earlier;EndDialog(h,0);return TRUE;}
+        if(LOWORD(wp)==1005){
+            auto count=DialogBox(GetModuleHandle(nullptr),MAKEINTRESOURCE(104),h,quantity);
+            if(count>0){data.requested=int(count);EndDialog(h,0);}
+            return TRUE;
+        }
+        if(LOWORD(wp)==1006){
+            int i=int(SendDlgItemMessage(h,1001,LB_GETCURSEL,0,0));
+            if(i<0||i>=int(data.files.size()))return TRUE;
+            S confirm=L"Move this recording to the Recycle Bin?\n\n"+data.files[i].stem().wstring();
+            if(MessageBox(h,confirm.c_str(),L"Delete journey",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){
+                data.removeIndex=i;EndDialog(h,0);
+            }
+            return TRUE;
+        }
         if(LOWORD(wp)==IDCANCEL||LOWORD(wp)==1003){EndDialog(h,LOWORD(wp)==1003?-2:0);return TRUE;}
         if(LOWORD(wp)==1004||LOWORD(wp)==IDOK||(LOWORD(wp)==1001&&HIWORD(wp)==LBN_DBLCLK)){
             auto index=SendDlgItemMessage(h,1001,LB_GETCURSEL,0,0);

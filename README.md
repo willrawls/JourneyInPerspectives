@@ -8,7 +8,7 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Leave the masked API key field blank to keep your existing settings. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.1.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.2.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 
@@ -183,9 +183,15 @@ The dialog shows the estimated page and request counts before sending the route,
 
 Local files in %LOCALAPPDATA%\JourneyInPerspectives\Journeys store timed camera and scene state, including partial approaches, observer comparisons, time and pivots. No screen video, audio or book text is recorded. Playback uses the current library. Later changes to associations can change the scene. If point, perspective or dimension identifiers no longer match, replay is refused.
 
+### Collection journeys
+
+**F10** or **Ctrl+J** shows the selected collection. New recordings are stored separately per collection. An empty collection starts with an empty list. After applying an analysis, opening Journeys or Export creates eight recordings locally. **Generate** adds 1–32 at a time. Each route starts on a dimension in the collection. The generator varies observers, follows links and term affinities, and favors less visited paths. Small graphs can repeat points.
+
+**Delete** asks before moving the selected file to the Windows Recycle Bin. Removing a tour leaves its route in the local generation history so it will not be automatically replaced. **Earlier journeys** shows recordings made before collection-specific storage. Export selects the current collection’s recordings and leaves earlier ones available to select separately.
+
 ### Named observer journeys
 
-For a curated replay, save a UTF-8 JSON array in %LOCALAPPDATA%\JourneyInPerspectives\tours.json. Each item has a `title`, an `observer` other than the explorer and a `points` array of linked internal point names. For example, `[{"title":"Signal trail","observer":"Echo","points":["AI","Echo","Memory"]}]` follows two existing connections. Run `JourneyInPerspectives.exe --compose-tours` once. This creates local recordings with ten seconds per point and refuses to overwrite existing titles. `--check-tours` verifies observer, sequence and timing, then renders samples. Use F10 to open them.
+For a curated replay, save a UTF-8 JSON array in %LOCALAPPDATA%\JourneyInPerspectives\tours.json. Each item has a `title`, an `observer` other than the explorer and a `points` array of linked internal point names. For example, `[{"title":"Signal trail","observer":"Echo","points":["AI","Echo","Memory"]}]` follows two existing connections. Run `JourneyInPerspectives.exe --compose-tours` once. This creates local recordings with ten seconds per point and refuses to overwrite existing titles. `--check-tours` verifies observer, sequence and timing, then renders samples. Use F10 and Earlier journeys to open them from a collection.
 
 ## Travel through a point
 

@@ -165,7 +165,7 @@ class Library:
         self.show()
 
     def open_saved(self):
-        if self.history:
+        if self.choice.get():
             save(self.session.with_suffix(".result"),dict(exploreCollection=self.folder.name))
             self.root.destroy()
 
@@ -182,6 +182,8 @@ class Library:
                 return
             try:
                 self.refresh(collect(self.library,name,[]).name)
+                # Closing after creation selects the new, empty recording shelf.
+                save(self.session.with_suffix(".result"),dict(exploreCollection=self.folder.name))
             except (ValueError,OSError) as exc:
                 messagebox.showerror("Collections",str(exc),parent=self.root)
             return
@@ -245,10 +247,10 @@ class Library:
                     self.prior=entry["analysis"]
                     prior_files=entry.get("files","")
                     count+=1
+        self.explore.configure(text="Explore latest" if count else "Use collection",state="normal")
         self.passes["values"]=[f"Pass {i+1}" for i in range(count)]
         if count:
             self.passes.current(count-1)
-            self.explore.configure(state="normal")
         names=sorted((self.folder/"Originals").iterdir())
         self.status.set(f"{len(names)} files    /    {count} applied passes    /    Evidence labels use file.passage")
         if not names:
@@ -310,7 +312,7 @@ class Library:
             else:
                 for w in [self.run,self.new,self.addfile]:
                     w.configure(state="normal")
-                self.explore.configure(state="normal" if self.history else "disabled")
+                self.explore.configure(state="normal")
                 self.choice.configure(state="readonly")
                 self.passes.configure(state="readonly")
                 if isinstance(result,Exception):

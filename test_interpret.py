@@ -117,7 +117,8 @@ class Tests(unittest.TestCase):
             with patch.object(ui["simpledialog"],"askstring",return_value="New"):
                 library.add(True)
             self.assertTrue((library.library/"New"/"Originals").is_dir())
-            self.assertTrue(library.explore.instate(["disabled"]))
+            self.assertTrue(library.explore.instate(["!disabled"]))
+            self.assertEqual(ai.read(session.with_suffix(".result")),{"exploreCollection":"New"})
             library.refresh("First")
             library.explore.invoke()
             self.assertEqual(ai.read(session.with_suffix(".result")),{"exploreCollection":"First"})

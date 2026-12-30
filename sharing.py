@@ -369,7 +369,12 @@ def main(mode,session):
         ttk.Checkbutton(body,text="Include short supporting sentences from sources",variable=evidence).pack(anchor="w")
         ttk.Checkbutton(body,text="Include my bookmarks",variable=marks).pack(anchor="w")
         items=listing(True)
-        files=sorted((home/"Journeys").glob("*.jip"))
+        recordings=home/"Journeys"
+        scope=info.get("journeyFolder")
+        if scope:
+            require(re.fullmatch(r"collection-[0-9]+",scope))
+        files=sorted((recordings/scope if scope else recordings).glob("*.jip"))
+        earlier=sorted(recordings.glob("*.jip")) if scope else []
         def add(p):
             if p not in files:
                 files.append(p)
@@ -377,6 +382,9 @@ def main(mode,session):
         for p in files:
             items.insert("end","Replay   "+p.stem)
         items.select_set(0,"end")
+        for p in earlier:
+            files.append(p)
+            items.insert("end","Earlier   "+p.stem)
         for p in report_files(home):
             add(p)
         label("Source files, the sketch photo, settings and keys stay on this device. Review names and text before distributing. Nothing is uploaded.")

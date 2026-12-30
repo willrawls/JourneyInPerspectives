@@ -36,7 +36,7 @@ inline constexpr Topic guide[]={
      L"Save a view before changing the active observer. Return to it and try a different direction. A new visit clears the Forward branch."},
     {L"Journeys",
      L"A journey records camera motion, visits, pivots and observer changes. Replay uses the current library, so later analysis may change the surroundings.",
-     L"Ctrl+R starts and stops recording. Ctrl+J or F10 opens saved journeys. Select one and press Enter. During replay, Space pauses and Escape returns to where you started.",
+     L"Ctrl+R records. F10 opens the selected collection’s journeys. Eight are generated after analysis. Generate adds more. Delete moves a recording to the Recycle Bin. Earlier journeys opens the shared list.",
      L"In Journeys, select a recording and choose Interpret to read the entire trip in the recorded observer’s voice. During replay, Interpret covers just the current step."},
     {L"Story",
      L"Story turns the current applied reading into a short piece of fiction. I narrate it with the selected observer. The invented scenes illustrate the ideas and do not count as source evidence.",
