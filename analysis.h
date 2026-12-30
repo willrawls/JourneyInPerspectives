@@ -154,7 +154,7 @@ inline Entry apply(World& w,const JsonObject& record){
         n.art=base.art;
         for(int h=0;h<100;h++)n.c[h]=base.c[h];
         n.c[k]=1;
-        for(auto& o:w.obs)o.gain[d]=.2f+.65f*o.gain[k];
+        for(auto& o:w.obs)if(find(o.emphasis.begin(),o.emphasis.end(),d)==o.emphasis.end())o.gain[d]=.2f+.65f*o.gain[k];
     }
     int first=-1;
     for(auto value:views){

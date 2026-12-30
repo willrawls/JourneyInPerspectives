@@ -13,7 +13,7 @@ inline constexpr Topic guide[]={
     {L"Observers",
      L"An observer changes which features carry weight. Atlas looks for structure. Echo looks for recurrence. The same word can have different neighbors in each view.",
      L"O selects the main observer. P picks a second and opens Compare. Use arrows and Enter in the list. C toggles comparison. Both sides share the same point and time.",
-     L"Choose Atlas and Echo, then pivot once. Look for a word that moves toward you on only one side. Ctrl+P builds a new observer from the current one. Tab selects subjects and Enter saves."},
+     L"Ctrl+P creates a perspective. Click a Random number to replace the selection with 5 to 12 distinct axes. Click rows or use Tab to fine-tune. Enter saves. Leave the name blank and press Enter to exit."},
     {L"Dimensions",
      L"An axis is one way to describe a difference in meaning. Pivoting rotates the projection so you can see which points move together. The view is a model of associations, not a measurement of truth.",
      L"Ctrl+A or F9 lists the axes. Choose one with arrows and Enter. In cruise (Ctrl+K or F4), hold its labeled key to pivot. Shift reverses. Z and X change banks. Shift+Enter visits a source dimension. R clears pivots.",

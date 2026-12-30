@@ -58,7 +58,7 @@ struct V {
     }
 };
 struct Node {S name,note,inside; int group; Channels c; vector<int> links; int art=-1;};
-struct Observer {S name; Channels gain; V tint{1,1,1}; float turn=0; vector<int> subjects;};
+struct Observer {S name; Channels gain; V tint{1,1,1}; float turn=0; vector<int> subjects,emphasis;};
 struct CheckFailure:runtime_error{
     unsigned line;
     explicit CheckFailure(unsigned n):runtime_error("Invalid universe or failed check"),line(n){}
@@ -160,21 +160,24 @@ struct World {
         id(L"You");
     }
     // Start from an existing observer, then emphasize the chosen subject matter.
-    void addObserver(S name,int parent,vector<int> subjects){
-        check(!name.empty()&&!subjects.empty());
+    void addObserver(S name,int parent,vector<int> subjects,const vector<int>& emphasis={}){
+        check(!name.empty()&&(!subjects.empty()||!emphasis.empty()));
         auto o=obs.at(parent);
         o.name=name;o.subjects=subjects;
+        o.emphasis=emphasis;
         V color{};
         constexpr V hue[]={{.75f,.93f,1.32f},{1.3f,.81f,.72f},{.7f,1.2f,1.16f},{1.29f,1.02f,.66f}};
-        float unit=1.f/float(subjects.size());
+        float unit=1.f/float(subjects.size()+emphasis.size());
+        for(int k:emphasis)color=color+hue[group(k)]*unit;
         for(auto i:subjects)color=color+hue[nodes.at(i).group]*unit;
         o.tint=o.tint*.3f+color*.7f;
-        o.turn=.45f*o.turn+.5f*sinf(float(subjects.front()+1));
+        o.turn=.45f*o.turn+.5f*sinf(float((subjects.empty()?emphasis.front():subjects.front())+1));
         for(int k=0;k<count();k++){
             float sum=0;
             for(int i:subjects)sum+=nodes[i].c[k]*unit;
             o.gain[k]=.45f*o.gain[k]+.55f*sum;
         }
+        for(int k:emphasis)o.gain.at(k)=1.f;
         obs.push_back(o);
     }
     // Four groups of 25 channels, five labeled axes per page.

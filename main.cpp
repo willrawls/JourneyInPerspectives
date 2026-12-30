@@ -34,7 +34,7 @@ static winrt::fire_and_forget requestPin(HWND window){
     if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
 }
 
-enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -333,6 +333,21 @@ struct App: Connections {
             menu=0;return;
         }
         auto it=find_if(hits.rbegin(),hits.rend(),[&](auto h){return inside(h.rect,p);});
+        if(menu==5||menu==9){
+            if(it==hits.rend()||twice)return;
+            auto h=*it;
+            if(h.action==ConfirmEntry)key(VK_RETURN);
+            else if(menu==5){
+                if(h.action==RandomCount)randomAxes(world,h.index);
+                if(h.action==ChoiceMode){
+                    axisMode=h.index!=0;
+                    auto& choices=axisMode?chosenAxes:topics;
+                    cursor=choices.empty()?0:choices.front();
+                }
+                if(h.action==ToggleChoice){cursor=h.index;toggleChoice(cursor);}
+            }
+            return;
+        }
         if(it==hits.rend()){menu=0;return;}
         if(twice&&(it->action==InterpretView||it->action==Story))return;
         if(journeys.replaying()&&it->action!=InterpretView){replayControl(it->action);return;}
@@ -347,7 +362,7 @@ struct App: Connections {
         case BrowseJourneys:browse();break;
         case PauseReplay:case StayHere:case EndReplay:replayControl(h.action);break;
         case RenameExplorer:beginName();break;
-        case SaveExplorer:menu=9;saveName(personal.parent_path()/L"explorer.txt");break;
+        case ConfirmEntry:case RandomCount:case ChoiceMode:case ToggleChoice:break;
         case AxisHit:
             if(twice&&i>=100&&world.ids.contains(world.dimensions[i]))enter(world.id(world.dimensions[i]));
             chooseAxis(i);break;
@@ -420,7 +435,7 @@ struct App: Connections {
         }catch(const winrt::hresult_error&){return false;}
     }
     void beginName(){
-        menu=9;draft.clear();message.clear();dirty=true;
+        hits.clear();menu=9;draft.clear();message.clear();dirty=true;
     }
     void saveName(const filesystem::path& path){
         S name=sources::trim(draft);
@@ -430,7 +445,7 @@ struct App: Connections {
         ofstream out(temp,ios::binary);
         out<<winrt::to_string(name);out.close();
         if(!out||!MoveFileEx(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING)){
-            message=L"Could not save your name. Esc to return.";return;
+            message=L"Could not save your name. Clear it and press Enter to keep the current name.";return;
         }
         world.explorer=name;menu=0;dirty=true;
     }
@@ -445,11 +460,50 @@ struct App: Connections {
         label(L"    "+(draft.empty()?world.explorer:draft+L"│"),row(99,44),17,draft.empty()?dim:white);
         label(message.empty()?L"Saved on this Windows account. Change it with Ctrl+N.":message,
               row(153,32),14,message.empty()?dim:gold);
-        button({x+26,y+210,x+205,y+252},L"Cancel    Esc",Close);
-        button({x+218,y+210,x+474,y+252},draft.empty()?L"Keep current name    Enter":L"Save name    Enter",SaveExplorer,true);
+        button({x+218,y+210,x+474,y+252},draft.empty()?L"Keep current name    Enter":L"Save name    Enter",ConfirmEntry,true);
     }
     void beginObserver(){
-        menu=5;draft.clear();message.clear();cursor=selected;topics={cursor};
+        hits.clear();menu=5;draft.clear();message.clear();cursor=selected;topics={cursor};
+        chosenAxes.clear();axisMode=false;dirty=true;
+    }
+    int choiceCount()const{return axisMode?world.count():int(world.nodes.size());}
+    void editor(){
+        float x=(W-696)/2,y=(H-508)/2;
+        auto rect=[&](float l,float t,float w,float h){return R{x+l,y+t,x+l+w,y+t+h};};
+        box({0,0,W,H},0x01040b,0,.79f);
+        box(rect(0,0,696,508),card,12);outline(rect(0,0,696,508),edge,12);
+        label(L"New perspective",rect(22,12,290,36),22,white,true);
+        label(L"Based on "+world.observerTitle(s.view),rect(318,14,352,32),14,dim);
+        box(rect(22,56,652,38),0x060e19,6);outline(rect(22,56,652,38),sky,6);
+        label(draft.empty()?L"Type a name":draft+L"│",rect(34,56,628,38),16,draft.empty()?dim:white);
+        label(L"Random:",rect(22,106,90,34),15,sky,true);
+        for(int n=5;n<=12;n++)button(rect(114+71.f*(n-5),106,63,34),to_wstring(n),RandomCount,
+            topics.empty()&&chosenAxes.size()==size_t(n),n);
+        label(L"Replace the selection with this many random axes.",rect(22,144,650,24),13,dim);
+        button(rect(22,180,148,30),L"Subjects",ChoiceMode,!axisMode,0);
+        button(rect(176,180,148,30),L"Axes",ChoiceMode,axisMode,1);
+        label(L"Selected   "+to_wstring(chosenAxes.size())+L" axes   /   "+to_wstring(topics.size())+L" subjects",
+              rect(354,180,320,30),14,gold,true);
+        auto& choices=axisMode?chosenAxes:topics;
+        int count=choiceCount();
+        for(int j=-3;j<=3;j++){
+            int id=(cursor+j+count)%count;
+            auto r=rect(22,307+29.f*j,302,28);
+            bool on=find(choices.begin(),choices.end(),id)!=choices.end();
+            if(!j||inside(r,mouse))box(r,0x203751,4);
+            label((on?L"   ✓   ":L"   ·    ")+(axisMode?world.dimensions[id]:world.title(id)),r,14,on?gold:white,!j);
+            hit(r,ToggleChoice,id);
+        }
+        int lineNo=0;
+        auto show=[&](const S& text,C color){
+            if(lineNo<12)label(text,rect(354,214+18.f*lineNo++,320,18),13,color);
+        };
+        for(int id:chosenAxes)show(world.dimensions[id],gold);
+        for(int id:topics)show(world.title(id),white);
+        label(L"↑ ↓   Browse       Tab or click   Toggle",rect(22,421,324,25),13,sky);
+        label(message.empty()?L"Leave the name blank and press Enter to exit.":message,
+              rect(22,454,420,35),14,message.empty()?dim:gold);
+        button(rect(452,454,222,35),sources::trim(draft).empty()?L"Close    Enter":L"Save and switch    Enter",ConfirmEntry,true);
     }
     void character(wchar_t c){
         if(menu==9){
@@ -744,7 +798,7 @@ struct App: Connections {
             filesystem::is_directory(personal.parent_path()/L"PerspectiveSources"/name/L"Originals");
     }
     void checkLibrary(){
-        if(browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
+        if(menu==5||menu==9||browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
         DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
         CloseHandle(libraryProcess);libraryProcess=nullptr;
         error_code ec;filesystem::remove(session,ec);
@@ -840,10 +894,21 @@ struct App: Connections {
         if(ctrl&&menu==7&&k=='F')k=VK_F8;
         if(!menu&&k==VK_F10){if(!repeat&&!journeys.recording())browse();return;}
         if(!menu&&ctrl&&k=='R'){if(!repeat)record();return;}
-        if(menu==9){
-            if(k==VK_ESCAPE)menu=0;
-            else if(k==VK_BACK&&!draft.empty())draft.pop_back();
-            else if(k==VK_RETURN&&!repeat)saveName(personal.parent_path()/L"explorer.txt");
+        if(menu==5||menu==9){
+            if(k==VK_BACK&&!draft.empty()){draft.pop_back();message.clear();}
+            else if(k==VK_RETURN&&!repeat){
+                draft=sources::trim(draft);
+                if(draft.empty())menu=0;
+                else if(menu==9)saveName(personal.parent_path()/L"explorer.txt");
+                else if(createObserver(world,s.view,personal)){
+                    s.view=int(world.obs.size())-1;menu=0;
+                }
+                if(!menu)hits.clear();
+            }else if(menu==5){
+                int count=choiceCount();
+                if(k==VK_UP||k==VK_DOWN)cursor=(cursor+count+(k==VK_UP?-1:1))%count;
+                else if(k==VK_TAB&&!repeat)toggleChoice(cursor);
+            }
             return;
         }
         if(k=='N'&&ctrl&&menu!=5){if(!repeat)beginName();return;}
@@ -966,18 +1031,6 @@ struct App: Connections {
             }
             if(k==VK_F3){menu=0;addSource();}
             if(k==VK_F4){menu=0;cruising=true;clean=false;}
-            return;
-        }
-        if(menu==5){
-            int count=int(world.nodes.size());
-            if(k==VK_ESCAPE)menu=0;
-            else if(k==VK_UP||k==VK_DOWN)cursor=(cursor+count+(k==VK_UP?-1:1))%count;
-            else if(k==VK_TAB&&!repeat)chooseSubject(cursor);
-            else if(k==VK_BACK&&!draft.empty())draft.pop_back();
-            else if(k==VK_RETURN&&!repeat&&createObserver(world,s.view,personal)){
-                s.view=int(world.obs.size())-1;
-                menu=0;
-            }
             return;
         }
         if(k=='G'||k==VK_F11){if(!repeat)fullscreen();return;}
@@ -1555,7 +1608,7 @@ struct App: Connections {
         if(menu==9){nameDialog();return;}
         if(menu==8){directory(world,s,selected);return;}
         if(menu==7){readingCard();return;}
-        if(menu==5){editor(world,s.view);return;}
+        if(menu==5){editor();return;}
         float x=menu==1?325:menu==2?568:W-314;
         float y=54;
         if(menu==3){
@@ -1650,11 +1703,50 @@ struct App: Connections {
     }
     bool verifyPixels=false;
     unsigned long long sample=0;
+    void testEditors(const filesystem::path& dir){
+        auto press=[&](Action action,int requested=0){
+            auto it=find_if(hits.begin(),hits.end(),[&](auto h){return h.action==action&&h.index==requested;});
+            check(it!=hits.end());
+            auto r=it->rect;
+            click({(r.left+r.right)/2,(r.top+r.bottom)/2},false);
+        };
+        auto original=world.explorer;
+        beginName();character(L'Q');draw();
+        click({W/2,H/2},false);click({2,2},false);key(VK_ESCAPE);
+        check(menu==9&&draft==L"Q");
+        press(ConfirmEntry);
+        check(menu==0&&world.explorer==L"Q");
+        world.explorer=original;filesystem::remove(dir/L"explorer.txt");
+
+        beginObserver();draft=L"Test random axes";
+        while(!uniqueName(world,draft))draft+=L"x";
+        draw();click({W/2,H/2-180},false);click({2,2},false);key(VK_ESCAPE);
+        check(menu==5&&!draft.empty());
+        for(int n:{12,5,11,6,10,7,9,8}){
+            press(RandomCount,n);draw();
+            check(menu==5&&axisMode&&topics.empty()&&int(chosenAxes.size())==n);
+            check(chosenAxes.front()>=0&&chosenAxes.back()<world.count());
+            check(adjacent_find(chosenAxes.begin(),chosenAxes.end())==chosenAxes.end());
+        }
+        press(ToggleChoice,cursor);check(chosenAxes.size()==7&&menu==5);
+        key(VK_TAB);check(chosenAxes.size()==8);
+        press(ChoiceMode,0);draw();press(ToggleChoice,cursor);
+        check(!topics.empty());press(RandomCount,12);draw();
+        auto expected=chosenAxes;
+        int oldView=s.view;
+        press(ConfirmEntry);
+        check(!menu&&world.obs.back().subjects.empty()&&world.obs.back().emphasis==expected);
+        world.obs.pop_back();s.view=oldView;
+        World loaded=world;loadObservers(loaded,personal,true);
+        check(loaded.obs.size()==world.obs.size()+1&&loaded.obs.back().emphasis==expected);
+        for(int k:expected)check(loaded.obs.back().gain[k]==1);
+        filesystem::remove(personal);
+    }
     void testJourneys(int destination){
         auto dir=filesystem::temp_directory_path()/(L"JIP-test-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64()));
         check(filesystem::create_directory(dir));
         auto original=personal;personal=dir/L"test.jsonl";
-        home();draw();
+        home();testEditors(dir);home();draw();
         key(VK_F1);
         for(int i=0;i<int(size(guide));i++){check(menu==3&&helpIndex==i);draw();key(VK_DOWN);}
         key(VK_ESCAPE);draw();
@@ -1770,7 +1862,7 @@ struct App: Connections {
         reset();
     }
     void renderTests(){
-        blendChanges=false;verifyPixels=true;beginName();draw();key(VK_ESCAPE);artOnly=true;clean=true;
+        blendChanges=false;verifyPixels=true;beginName();draw();key(VK_RETURN);artOnly=true;clean=true;
         set<unsigned long long> images;
         for(int i=0;i<int(world.nodes.size());i++){
             s.arrive(i);selected=i;draw();
@@ -1899,7 +1991,7 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
     case WM_SYSKEYDOWN:if(wp!=VK_F10)break;[[fallthrough]];
     case WM_KEYDOWN:a.key(wp,(lp&(1<<30))!=0,GetKeyState(VK_CONTROL)<0,GetKeyState(VK_SHIFT)<0);return 0;
     case WM_XBUTTONDOWN:if(!a.menu&&!a.journeys.replaying())a.previous(HIWORD(wp)==XBUTTON2);return TRUE;
-    case WM_RBUTTONDOWN:if(a.journeys.replaying())return 0;a.looking=true;a.mouse=p;SetCapture(h);return 0;
+    case WM_RBUTTONDOWN:if(a.menu||a.journeys.replaying())return 0;a.looking=true;a.mouse=p;SetCapture(h);return 0;
     case WM_LBUTTONDBLCLK:case WM_LBUTTONDOWN:a.click(p,msg==WM_LBUTTONDBLCLK);return 0;
     case WM_LBUTTONUP:case WM_RBUTTONUP:ReleaseCapture();return 0;
     case WM_CAPTURECHANGED:a.looking=false;a.drag.action=Close;return 0;
@@ -1982,7 +2074,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             check(app.world.id(L"William")==app.s.focus&&analysis::observer(app.world,L"William")==0);
             check(S(analysis::catalog(app.world).Stringify().c_str()).find(L"Maya")==S::npos);
             app.world.explorer=L"You";check(app.readName(temp)&&app.world.explorer==L"Maya");
-            app.beginName();app.character(L'J');app.key(VK_ESCAPE);check(app.world.explorer==L"Maya");
+            app.beginName();app.character(L'J');app.key(VK_ESCAPE);check(app.menu==9&&app.world.explorer==L"Maya");app.key(VK_BACK);app.key(VK_RETURN);check(!app.menu);
             filesystem::remove(temp);app.personal.clear();app.world.explorer=L"You";
             World custom=app.world;
             app.draft=L"Test observer";app.topics={app.world.id(L"Signal")};
@@ -2048,7 +2140,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.key('K',false,true);check(app.cruising);
             auto was=app.s.yaw;app.key(VK_RIGHT,false,false,true);check(app.s.yaw>was);
             app.key('A',false,true);check(app.menu==8);app.key('A',false,true);check(!app.menu);
-            app.key('P',false,true);check(app.menu==5);app.key(VK_ESCAPE);
+            app.key('P',false,true);check(app.menu==5);app.key(VK_ESCAPE);check(app.menu==5);app.key(VK_RETURN);check(!app.menu);
             app.key('W',false,true);check(app.s.eye.z==0);
             app.key('2',false,true);check(app.s.frame==1&&app.s.pivots.empty());
             app.key(VK_OEM_4,false,true);check(app.s.weight[1]<.8f&&app.s.pivots.empty());

@@ -103,6 +103,12 @@ class SharingTests(unittest.TestCase):
         (self.home/"explorer.txt").write_text("Personal profile",encoding="utf-8")
         (self.home/"analysis-settings.json").write_text("Private setting",encoding="utf-8")
 
+    def test_axis_only_perspective_survives_export(self):
+        row=dict(name="Lumen",base="Echo",subjects=[],axes=["Light","Field","Hue","Depth","Scale"])
+        self.assertEqual(sharing.public_rows([row],[],False),[row])
+        with self.assertRaises(ValueError):
+            sharing.public_rows([dict(row,axes=[])],[],False)
+
     def test_allowlist_and_isolated_install(self):
         path = sharing.publish(self.home,self.root,[],[],[],validator=lambda f:None)
         text=path.read_text(encoding="utf-8")

@@ -8,7 +8,7 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Leave the masked API key field blank to keep your existing settings. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.2.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.2.1` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 
@@ -140,11 +140,11 @@ In the original demo, press **M**, then **C**. Choose Atlas with **O** and Echo 
 ## Add a perspective
 
 1. Choose a starting observer with **O**, then select a subject in the network.
-2. Press **Y** and type a new name. The selected point starts the list of subjects.
-3. Use **Up / Down** to browse and **Tab** to add or remove a subject. Choose at least one.
-4. **Enter** saves and switches to the new observer. **Esc** cancels.
+2. Press **Ctrl+P** or **Y** and type a new name. The selected point starts the list of subjects.
+3. Switch between **Subjects** and **Axes**. Use **Up / Down** to browse. Click a row or press **Tab** to toggle it. Each **Random:** button (5–12) clears both selections and picks that many distinct axes from the full network.
+4. Press **Enter** or click **Save and switch** to save the new perspective. Both the perspective editor and name dialog stay open on other clicks and Escape. Clear the name and press Enter to leave without saving.
 
-New profiles inherit the primary observer’s 100 weights and visual settings, adjusted by the selected subjects. They are stored locally in `%LOCALAPPDATA%\JourneyInPerspectives\observers.jsonl`. Names in that file refer to existing nodes and observers. Keep the base profile before its descendants. The editor adds profiles without modifying the shared graph.
+New profiles inherit the primary observer’s weights and visual settings. Selected axes get full weight. Other axes retain 45% of the inherited weight plus any contribution from selected subjects. They are stored locally in `%LOCALAPPDATA%\JourneyInPerspectives\observers.jsonl`. Names in that file refer to existing nodes and observers. Keep the base profile before its descendants. The editor adds profiles without modifying the shared graph.
 
 Outside a source neighborhood, the featured destination must be a visible outgoing neighbor. A directly linked subject has priority, followed by a neighbor leading toward one of the observer’s subjects, then affinity across active dimensions. The current painting continues around the room if there are no eligible neighbors.
 

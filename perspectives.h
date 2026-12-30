@@ -1,6 +1,8 @@
 #pragma once
 #include "panorama.h"
 #include "analysis.h"
+#include <random>
+#include <numeric>
 
 // Private observer definitions reference stable names, never temporary menu rows.
 struct Perspectives:Panorama {
@@ -13,7 +15,19 @@ struct Perspectives:Panorama {
         activeCollection=name;
         latest=entry;
     }
-    vector<int> topics;
+    vector<int> topics,chosenAxes;
+    bool axisMode=false;
+    void randomAxes(const World& w,int count){
+        check(count>=5&&count<=12&&count<=w.count());
+        static mt19937 rng(random_device{}());
+        vector<int> pool(w.count());
+        iota(pool.begin(),pool.end(),0);
+        shuffle(pool.begin(),pool.end(),rng);
+        pool.resize(count);
+        sort(pool.begin(),pool.end());
+        topics.clear();chosenAxes=move(pool);
+        axisMode=true;cursor=chosenAxes.front();message.clear();
+    }
     int cursor=0;
     bool uniqueName(const World& w,const S& name)const{
         return name!=L"William"&&name.find_first_not_of(L" ")!=S::npos&&none_of(w.obs.begin(),w.obs.end(),
@@ -47,8 +61,17 @@ struct Perspectives:Panorama {
                 if(it==w.obs.end()||!uniqueName(w,name)){check(!strict);continue;}
                 vector<int> ids;
                 for(auto v:j.GetNamedArray(L"subjects"))ids.push_back(w.id(v.GetString().c_str()));
-                check(!strict||!ids.empty());
-                if(!ids.empty())w.addObserver(name,int(it-w.obs.begin()),ids);
+                vector<int> emphasis;
+                if(j.HasKey(L"axes"))for(auto item:j.GetNamedArray(L"axes")){
+                    S axis=item.GetString().c_str();
+                    auto found=find(w.dimensions.begin(),w.dimensions.end(),axis);
+                    check(found!=w.dimensions.end());
+                    int index=int(found-w.dimensions.begin());
+                    check(find(emphasis.begin(),emphasis.end(),index)==emphasis.end());
+                    emphasis.push_back(index);
+                }
+                check(!ids.empty()||!emphasis.empty());
+                w.addObserver(name,int(it-w.obs.begin()),ids,emphasis);
             }catch(const winrt::hresult_error&){if(strict)throw;continue;}
             catch(const out_of_range&){if(strict)throw;continue;}
             catch(const CheckFailure&){if(strict)throw;continue;}
@@ -56,46 +79,28 @@ struct Perspectives:Panorama {
     }
     bool createObserver(World& w,int base,const filesystem::path& file){
         if(!uniqueName(w,draft)){message=L"Choose a new name.";return false;}
-        if(topics.empty()){message=L"Select at least one subject with Tab.";return false;}
+        if(topics.empty()&&chosenAxes.empty()){message=L"Choose a subject or axis first.";return false;}
         using namespace winrt::Windows::Data::Json;
         JsonObject j;JsonArray subjects;
         for(int id:topics)subjects.Append(JsonValue::CreateStringValue(w.nodes[id].name));
         j.SetNamedValue(L"name",JsonValue::CreateStringValue(draft));
         j.SetNamedValue(L"base",JsonValue::CreateStringValue(w.obs[base].name));
         j.SetNamedValue(L"subjects",subjects);
+        if(!chosenAxes.empty()){
+            JsonArray dimensions;
+            for(int k:chosenAxes)dimensions.Append(JsonValue::CreateStringValue(w.dimensions.at(k)));
+            j.SetNamedValue(L"axes",dimensions);
+        }
         ofstream output(file,ios::app);
         output<<winrt::to_string(j.Stringify())<<'\n';
         output.flush();
         if(!output){message=L"Could not save this perspective on the device.";return false;}
-        w.addObserver(draft,base,topics);return true;
+        w.addObserver(draft,base,topics,chosenAxes);return true;
     }
-    void chooseSubject(int id){
-        auto it=find(topics.begin(),topics.end(),id);
-        if(it==topics.end())topics.push_back(id);else topics.erase(it);
+    void toggleChoice(int id){
+        auto& choices=axisMode?chosenAxes:topics;
+        auto it=find(choices.begin(),choices.end(),id);
+        if(it==choices.end())choices.push_back(id);else choices.erase(it);
         message.clear();
-    }
-    void editor(const World& w,int base){
-        float x=W/2-262,y=H/2-246;
-        box({0,0,W,H},0x01040b,0,.79f);
-        box({x,y,x+524,y+492},card,12);outline({x,y,x+524,y+492},edge,12);
-        auto row=[&](float top,float height=30){return R{x+24,y+top,x+500,y+top+height};};
-        label(L"New perspective",row(16,40),23,white,true);
-        label(L"Inherit from "+w.observerTitle(base)+L" and emphasize the subjects below.",row(56),14,dim);
-        box(row(96,40),0x060e19,6);outline(row(96,40),sky,6);
-        label(draft.empty()?L"   Type a name":L"   "+draft+L"│",row(96,40),16,draft.empty()?dim:white);
-        label(L"↑ ↓   Browse all points       Tab   Add or remove a subject",row(147),14,sky);
-        int count=int(w.nodes.size());
-        for(int j=-2;j<=2;j++){
-            int i=(cursor+j+count)%count;
-            auto r=row(246+32.f*j);
-            bool on=find(topics.begin(),topics.end(),i)!=topics.end();
-            if(!j)box(r,0x203751,4);
-            label((on?L"   ✓   ":L"   ·    ")+w.title(i),r,15,on?gold:white,!j);
-        }
-        S list=L"Linked subjects   ";
-        for(int id:topics){if(list.size()>100){list+=L"…";break;}list+=w.title(id)+L"   ";}
-        label(list,row(355,58),14,gold,false,false,true);
-        label(message,row(411),14,0xff987f);
-        label(L"Enter   Save and switch       Esc   Cancel",row(447),15,white,true);
     }
 };
