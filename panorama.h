@@ -73,18 +73,20 @@ struct Panorama:Immersion {
             }
         }
         vector<SkyPoint> points;
-        for(int i:s.neighbors(world)){
-            V ray=s.direction(world,i,view,s.time);
+        auto nearby=s.neighbors(world,view);
+        for(int i:nearby){
+            int slot=int(points.size());
+            V ray=s.direction(world,i,view,s.time,slot);
             bool offscreen;
             P p=project(ray,offscreen,true);
             points.push_back({p,i,offscreen});
-            C c=colors[world.nodes[i].group];
+            C c=world.terms.contains(i)?0x73f1d0:colors[world.nodes[i].group];
             if(offscreen)continue;
             if(showPast){
                 P end=p;
                 for(int n=1;n<=18;n++){
                     bool outside;
-                    auto q=project(s.direction(world,i,view,s.time-n*.009f),outside);
+                    auto q=project(s.direction(world,i,view,s.time-n*.009f,slot),outside);
                     if(outside)break;
                     line(end,q,c,.65f*(1-n/19.f),2);end=q;
                 }
@@ -92,7 +94,7 @@ struct Panorama:Immersion {
             // The paths arc through the 3D room, even when an endpoint is behind us.
             for(int k:world.nodes[i].links){
                 if(k==s.focus||!s.visible(world,k))continue;
-                auto& links=world.nodes[s.focus].links;
+                auto& links=nearby;
                 if(find(links.begin(),links.end(),k)==links.end())continue;
                 V other=s.direction(world,k,view,s.time);
                 P last=p;
@@ -106,7 +108,7 @@ struct Panorama:Immersion {
             }
         }
         for(auto [p,i,offscreen]:points){
-            C c=colors[world.nodes[i].group];
+            C c=world.terms.contains(i)?0x73f1d0:colors[world.nodes[i].group];
             bool sel=i==chosen;
             if(offscreen){
                 float dx=p.x-mid.x,dy=p.y-mid.y,d=max(1.f,hypotf(dx,dy));
@@ -114,7 +116,7 @@ struct Panorama:Immersion {
                     line({p.x-8*dx/d+sign*5*dy/d,p.y-8*dy/d-sign*5*dx/d},p,c,sel?1:.7f,2);
                 continue;
             }
-            float size=clamp(.058f*u*s.zoom*2.6f/(s.direction(world,i,view,s.time)-s.eye).length(),14.f,86.f);
+            float size=clamp(.058f*u*s.zoom*2.6f/(s.direction(world,i,view,s.time,int(find(nearby.begin(),nearby.end(),i)-nearby.begin()))-s.eye).length(),14.f,86.f);
             glow(p,3.7f*size,c,.61f);dot(p,size,0x061127,.85f);
             glow(p,size,c,.48f);lens(p,size,c,1);
             for(int j=0;j<6;j++){

@@ -46,6 +46,12 @@ struct V {
     V operator-(V b) const {return {x-b.x,y-b.y,z-b.z};}
     V operator*(float k) const {return {x*k,y*k,z*k};}
     float length() const {return sqrtf(x*x+y*y+z*z);}
+    V around(V axis,float a)const{
+        axis=axis*(1.f/max(.00001f,axis.length()));
+        V cross{axis.y*z-axis.z*y,axis.z*x-axis.x*z,axis.x*y-axis.y*x};
+        float dot=axis.x*x+axis.y*y+axis.z*z;
+        return *this*cosf(a)+cross*sinf(a)+axis*(dot*(1-cosf(a)));
+    }
     V rotate(float a,float b) const {
         float d=z*cosf(a)-x*sinf(a);
         return {x*cosf(a)+z*sinf(a), y*cosf(b)-d*sinf(b), d*cosf(b)+y*sinf(b)};
@@ -80,6 +86,20 @@ struct World {
     map<S,int> ids;
     map<S,pair<S,int>> aiAxes;
     map<S,S> aiViews;
+    struct Term {
+        S source,word;
+        int count=0;
+        map<int,float> affinity;
+        map<S,float> readings,nearby;
+        bool active=true;
+    };
+    map<int,Term> terms;
+    map<pair<S,S>,int> termIds;
+    S title(int i)const{return terms.contains(i)?terms.at(i).word:nodes[i].name;}
+    int dimension(int i)const{
+        auto it=aiAxes.find(nodes[i].name);
+        return it==aiAxes.end()?-1:it->second.second;
+    }
     struct Reading {S name,owner,body,evidence;int view=-1,point=-1;};
     vector<Reading> readings;
     void remember(Reading reading){
@@ -188,6 +208,7 @@ struct State {
     Weights weight={1,.8f,1,.75f};
     float time=0,yaw=.55f,pitch=.31f,zoom=1;
     map<int,float> pivots;
+    int attention=-1;
     V eye;
     Channels live(const World& world,int selected,int observer)const{
         return world.coordinates(selected,observer,page(),weight,time,pivots);
@@ -223,18 +244,87 @@ struct State {
             for(int i=0;i<int(world.nodes.size());i++) if(visible(world,i)){focus=i;return;}
         }
     }
-    vector<int> neighbors(const World& world) const {
-        vector<int> out;
-        for(int i:world.nodes[focus].links) if(visible(world,i)) out.push_back(i);
-        return out;
+    int axis(const World& w)const{
+        if(attention>=0&&attention<w.count()&&weight[World::group(attention)])return attention;
+        return w.dimension(focus);
     }
-    // Never invent an edge. Rank only visible outgoing links. Direct subject
-    // matches outrank two-hop associations, then use weighted feature affinity.
+    V orbit(V v)const{
+        for(auto [k,a]:pivots)if(weight[World::group(k)])v=v.around(World::basis(k,page()),a);
+        return v;
+    }
+    float relevance(const World& w,int id,int observer)const{
+        const auto& o=w.obs[observer];
+        auto& t=w.terms.at(id);
+        int k=axis(w);
+        float score=.07f*log1pf(float(t.count));
+        if(w.terms.contains(focus)){
+            auto& here=w.terms.at(focus);
+            if(here.source==t.source&&here.nearby.contains(t.word))
+                score+=8.f*sqrtf(here.nearby.at(t.word));
+        }
+        if(t.readings.contains(o.name))score+=2.8f*t.readings.at(o.name);
+        if(k>=0){
+            if(k<100)score+=3.f*w.nodes[id].c[k]*o.gain[k];
+            else if(t.affinity.contains(k))score+=7*t.affinity.at(k);
+        }
+        for(auto [d,a]:t.affinity){
+            score+=a*(.22f*o.gain[d]+max(0.f,w.nodes[focus].c[d]-.5f)*.9f);
+            for(int subject:o.subjects)if(visible(w,subject))
+                score+=.28f*a*max(0.f,w.nodes[subject].c[d]-.5f);
+        }
+        for(int subject:o.subjects){
+            if(subject==id)score+=7.f;
+            else if(w.terms.contains(subject)){
+                auto& pin=w.terms.at(subject);
+                if(pin.source==t.source&&pin.nearby.contains(t.word))
+                    score+=5.f*sqrtf(pin.nearby.at(t.word));
+            }
+        }
+        return score;
+    }
+    vector<int> neighbors(const World& world,int observer=-1)const{
+        if(observer<0)observer=view;
+        vector<int> out;
+        for(int i:world.nodes[focus].links)if(visible(world,i))out.push_back(i);
+        if(world.terms.empty()||!weight[2])return out;
+        int k=axis(world);
+        bool source=world.dimension(focus)>=0||world.terms.contains(focus)||k>=100;
+        if(!source&&k<0&&!world.aiViews.contains(world.obs[observer].name))return out;
+        S owner;
+        if(k>=100&&world.aiAxes.contains(world.dimensions[k]))owner=world.aiAxes.at(world.dimensions[k]).first;
+        else if(world.terms.contains(focus))owner=world.terms.at(focus).source;
+        vector<pair<float,int>> candidates;
+        for(auto& [id,term]:world.terms){
+            if(id==focus||!term.active||(!owner.empty()&&owner!=term.source))continue;
+            candidates.emplace_back(relevance(world,id,observer),id);
+        }
+        if(candidates.empty())return out;
+        sort(candidates.rbegin(),candidates.rend());
+        vector<int> result;
+        for(auto [score,id]:candidates){
+            result.push_back(id);
+            if(result.size()==7)break;
+        }
+        if(k>=100&&world.ids.contains(world.dimensions[k])){
+            int target=world.id(world.dimensions[k]);
+            if(target!=focus)result.push_back(target);
+        }
+        stable_sort(out.begin(),out.end(),[&](int a,int b){
+            return world.dimension(a)>world.dimension(b);
+        });
+        for(int i:out)if(find(result.begin(),result.end(),i)==result.end()){
+            result.push_back(i);
+            if(result.size()>=10)break;
+        }
+        return result;
+    }
     int theme(const World& world,int observer)const{
         const auto& o=world.obs[observer];
         float best=-1;
         int pick=focus;
-        for(int i:neighbors(world)){
+        auto visiblePoints=neighbors(world,observer);
+        if(!visiblePoints.empty()&&world.terms.contains(visiblePoints.front()))return visiblePoints.front();
+        for(int i:visiblePoints){
             auto& n=world.nodes[i];
             float score=0;
             for(int k=0;k<world.count();k++)score+=o.gain[k]*weight[World::group(k)]*n.c[k]*(.9f/world.count());
@@ -249,14 +339,32 @@ struct State {
         }
         return pick;
     }
-    V direction(const World& world,int i,int observer,float t)const{
+    V direction(const World& world,int i,int observer,float t,int slot=-1)const{
+        V delta=world.project(i,observer,page(),weight,t,pivots)-world.project(focus,observer,page(),weight,t,pivots);
         auto& links=world.nodes[focus].links;
         int j=int(find(links.begin(),links.end(),i)-links.begin());
-        float az=j*6.2831853f/float(links.size())+world.obs[observer].turn*.84f;
+        float az=j*6.2831853f/max(1.f,float(links.size()))+world.obs[observer].turn*.84f;
         float el=.72f*sinf(j*2.4f);
+        float distance=2.7f;
+        if(world.terms.contains(i)){
+            // A stable spread keeps words with similar profiles individually reachable.
+            auto& term=world.terms.at(i);
+            float strength=relevance(world,i,observer);
+            V meaning;
+            for(auto [d,a]:term.affinity)
+                meaning=meaning+World::basis(d,page())*(a*(.2f+world.obs[observer].gain[d]));
+            if(slot<0){
+                auto ids=neighbors(world,observer);
+                slot=int(find(ids.begin(),ids.end(),i)-ids.begin());
+            }
+            constexpr float longitude[]={-.72f,.81f,-.36f,1.12f,-1.13f,.39f,2.66f};
+            constexpr float latitude[]={.03f,-.33f,-.62f,.29f,.61f,-.75f,.05f};
+            az=longitude[slot%7]+.27f*tanhf(meaning.x)+world.obs[observer].turn*.55f;
+            el=latitude[slot%7]+.2f*tanhf(meaning.y);
+            distance=4.1f-min(1.85f,.19f*strength);
+        }else if(j==int(links.size()))az=i*2.4f;
         V base{sinf(az)*cosf(el),sinf(el),cosf(az)*cosf(el)};
-        V delta=world.project(i,observer,page(),weight,t,pivots)-world.project(focus,observer,page(),weight,t,pivots);
-        return base*2.7f+delta*(1.35f/(.7f+delta.length()));
+        return orbit(base*distance+delta*(1.65f/(.7f+delta.length())));
     }
     V camera(V v)const{return (v-eye).rotate(-yaw,-pitch);}
     void face(V target){

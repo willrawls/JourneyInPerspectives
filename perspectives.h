@@ -24,6 +24,11 @@ struct Perspectives:Panorama {
                     latest=analysis::apply(next,j);
                     w=move(next);continue;
                 }
+                if(j.HasKey(L"terms")){
+                    World next=w;
+                    analysis::attachTerms(next,j);
+                    w=move(next);continue;
+                }
                 if(j.HasKey(L"source")){
                     World next=w;
                     sources::apply(next,j);
@@ -76,7 +81,7 @@ struct Perspectives:Panorama {
             auto r=row(246+32.f*j);
             bool on=find(topics.begin(),topics.end(),i)!=topics.end();
             if(!j)box(r,0x203751,4);
-            label((on?L"   ✓   ":L"   ·    ")+w.nodes[i].name,r,15,on?gold:white,!j);
+            label((on?L"   ✓   ":L"   ·    ")+w.title(i),r,15,on?gold:white,!j);
         }
         S list=L"Linked subjects   ";
         for(int id:topics){if(list.size()>100){list+=L"…";break;}list+=w.nodes[id].name+L"   ";}

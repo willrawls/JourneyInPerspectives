@@ -10,16 +10,16 @@ inline int observer(const World& w,const S& name){
 inline JsonObject catalog(const World& w){
     JsonObject j;
     JsonArray points,dimensions,observers;
-    for(auto& n:w.nodes)points.Append(JsonValue::CreateStringValue(n.name));
+    for(auto& n:w.nodes)if(!w.terms.contains(w.id(n.name)))points.Append(JsonValue::CreateStringValue(n.name));
     for(auto& d:w.dimensions)dimensions.Append(JsonValue::CreateStringValue(d));
     for(auto& o:w.obs)observers.Append(JsonValue::CreateStringValue(o.name));
     JsonObject links,subjects;
     auto names=[&](const vector<int>& ids){
         JsonArray result;
-        for(int id:ids)result.Append(JsonValue::CreateStringValue(w.nodes[id].name));
+        for(int id:ids)if(!w.terms.contains(id))result.Append(JsonValue::CreateStringValue(w.nodes[id].name));
         return result;
     };
-    for(auto& n:w.nodes)links.SetNamedValue(n.name,names(n.links));
+    for(auto& n:w.nodes)if(!w.terms.contains(w.id(n.name)))links.SetNamedValue(n.name,names(n.links));
     for(auto& o:w.obs)subjects.SetNamedValue(o.name,names(o.subjects));
     j.SetNamedValue(L"connections",links);
     j.SetNamedValue(L"observerSubjects",subjects);
@@ -27,6 +27,55 @@ inline JsonObject catalog(const World& w){
     j.SetNamedValue(L"dimensions",dimensions);
     j.SetNamedValue(L"observers",observers);
     return j;
+}
+// Keep term identities stable for saved viewpoints and subsequent readings.
+inline void attachTerms(World& w,const JsonObject& record){
+    if(!record.HasKey(L"terms"))return;
+    S owner=record.GetNamedString(L"collection").c_str();
+    for(auto& [id,t]:w.terms)if(t.source==owner)t.active=false;
+    for(auto value:record.GetNamedArray(L"terms")){
+        auto item=value.GetObject();
+        S word=item.GetNamedString(L"term").c_str();
+        World::Term t{owner,word,int(item.GetNamedNumber(L"count"))};
+        if(item.HasKey(L"near"))for(auto pair:item.GetNamedObject(L"near"))
+            t.nearby[pair.Key().c_str()]=float(pair.Value().GetNumber());
+        auto affinities=item.GetNamedObject(L"weights");
+        vector<pair<float,int>> ranked;
+        for(auto pair:affinities){
+            S name=pair.Key().c_str();
+            float a=float(pair.Value().GetNumber());
+            if(!(a>0&&a<=1))continue;
+            if(w.aiAxes.contains(name)){
+                auto& [book,d]=w.aiAxes.at(name);
+                if(book!=owner)continue;
+                t.affinity[d]=a;
+                ranked.emplace_back(a,w.id(name));
+            }else t.readings[name]=a;
+        }
+        if(ranked.empty()||word.empty()||word.size()>48)continue;
+        sort(ranked.rbegin(),ranked.rend());
+        S name=owner+L" / "+word;
+        auto [it,added]=w.termIds.emplace(make_pair(owner,word),int(w.nodes.size()));
+        int id=it->second;
+        if(added){
+            check(w.ids.emplace(name,id).second);
+            w.nodes.emplace_back();
+        }
+        S citation=item.GetNamedString(L"passage").c_str();
+        S note=owner+L"  ·  "+to_wstring(t.count)+L" occurrences  ·  "+citation;
+        S quote=item.GetNamedString(L"quote").c_str();
+        Node n{name,note,quote,2,Channels(w.count(),.5f),{},w.nodes[ranked.front().second].art};
+        float total=0;
+        for(auto [score,axis]:ranked){
+            total+=score;
+            for(int k=0;k<100;k++)n.c[k]+=score*(w.nodes[axis].c[k]-.5f);
+            n.c[w.dimension(axis)]=.5f+.5f*score;
+            if(n.links.size()<3)n.links.push_back(axis);
+        }
+        for(int k=0;k<100;k++)n.c[k]=.5f+(n.c[k]-.5f)/total;
+        w.nodes[id]=move(n);
+        w.terms[id]=move(t);
+    }
 }
 struct Entry{int point,dimension,view;};
 inline Entry apply(World& w,const JsonObject& record){
@@ -126,6 +175,7 @@ inline Entry apply(World& w,const JsonObject& record){
         w.remember({name,owner,body,evidence(v),id,-1});
         if(first<0)first=id;
     }
+    attachTerms(w,record);
     return {ids.front().first,ids.front().second,first};
 }
 
@@ -149,5 +199,23 @@ inline void test(World w){
     check(!linked(w.id(L"Paper"),first.point)&&linked(first.point,w.id(L"Trace")));
     check(linked(first.point,w.id(L"Residue"))&&linked(first.point,w.id(L"Grip")));
     check(w.count()==103&&w.obs.size()==12);
+    auto terms=JsonObject::Parse(LR"({"collection":"Demo","terms":[
+        {"term":"imprint","count":4,"quote":"the imprint remains","passage":"1.1",
+         "weights":{"Afterimage":1,"Grip":0.1}},
+        {"term":"tension","count":4,"quote":"the tension eases","passage":"1.2",
+         "weights":{"Afterimage":0.1,"Grip":1,"Witness":1}}
+    ]})");
+    attachTerms(w,terms);attachTerms(w,terms);
+    State s;s.arrive(first.point);s.attention=first.dimension;
+    int imprint=w.id(L"Demo / imprint"),b=w.id(L"Demo / tension");
+    check(w.terms.size()==2&&s.neighbors(w).front()==imprint);
+    auto before=s.direction(w,imprint,0,0);
+    s.pivots[first.dimension]=.75f;
+    check((before-s.direction(w,imprint,0,0)).length()>.05f);
+    s.attention=first.dimension+1;check(s.neighbors(w).front()==b);
+    w.addObserver(L"Reader",0,{imprint});
+    check(s.neighbors(w,int(w.obs.size())-1).front()==imprint);
+    s.setWeight(w,2,0);
+    for(int i:s.neighbors(w))check(!w.terms.contains(i));
 }
 }

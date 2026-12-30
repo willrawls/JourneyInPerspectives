@@ -17,16 +17,10 @@ struct Cruise:Perspectives {
     }
     void pivot(State& state,int k,float angle){
         if(!state.weight[World::group(k)])return;
-        lastAxis=k;
+        lastAxis=state.attention=k;
         float& value=state.pivots[k];
         value=remainderf(value+angle,6.2831853f);
         if(fabsf(value)<.00001f)state.pivots.erase(k);
-        // Keep the panorama moving with the projection even in artwork-only mode.
-        if(state.inside){
-            V axis=World::basis(k,state.page());
-            state.yaw+=angle*(.75f+.42f*axis.x);
-            state.pitch=clamp(state.pitch+angle*(.5f*axis.y+.25f*axis.z),-1.5707963f,1.5707963f);
-        }
     }
     static S number(float value){
         if(fabsf(value)<.0005f)return L"0.000";
@@ -39,7 +33,7 @@ struct Cruise:Perspectives {
         return k>=100?gold:k>=75?0xd0abff:colors[World::group(k)];
     }
     static float viewAngle(const State& state,int k){
-        V v=World::basis(k,state.page()).rotate(state.inside?-state.yaw:state.yaw,
+        V v=state.orbit(World::basis(k,state.page())).rotate(state.inside?-state.yaw:state.yaw,
                                                 state.inside?-state.pitch:state.pitch);
         return atan2f(hypotf(v.x,v.y),state.inside?v.z:-v.z)*57.29578f;
     }
@@ -49,7 +43,7 @@ struct Cruise:Perspectives {
         label(L"AXIS CRUISE   /   F4 EXIT",{l,66,b,90},13,sky,true);
         label(L"Z   ‹    "+to_wstring(bankStart+1)+L" – "+to_wstring(nextBank(world.count()))+
               L"  of  "+to_wstring(world.count())+L"    ›   X",{l,90,b,114},14,white,true);
-        label(world.nodes[selected].name+L"   /   "+world.obs[state.view].name,{l,115,b,137},12,gold,true);
+        label(world.title(selected)+L"   /   "+world.obs[state.view].name,{l,115,b,137},12,gold,true);
         label(L"AXIS",{l,139,b-94,159},10,dim,true);
         label(L"VALUE",{b-90,139,b-39,159},10,dim,true,true);
         label(L"VIEW",{b-38,139,b,159},10,dim,true,true);
@@ -128,7 +122,7 @@ struct Cruise:Perspectives {
         int ncols=min(columns(),(count-start+rows()-1)/rows());
         int nrows=columnStride(count);
         float w=(W-48)/ncols,h=min(28.f,(H-132)/nrows);
-        label(to_wstring(count)+L" axes     /     "+world.nodes[selected].name+L" through "+world.obs[state.view].name,
+        label(to_wstring(count)+L" axes     /     "+world.title(selected)+L" through "+world.obs[state.view].name,
               {30,11,W-30,50},21,white,true);
         label(L"Signed projection values     ·     Gold marks source dimensions     ·     Off means the space is hidden",
               {30,49,W-30,76},13,dim);

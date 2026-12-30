@@ -73,6 +73,18 @@ class Tests(unittest.TestCase):
             ai.analyze("",parts,CATALOG,{},lambda _:None,ask,cache=Path(tmp),effort="medium")
             self.assertEqual(len(calls),6)
 
+    def test_source_terms(self):
+        from terms import index_terms
+        text={"1.1":"A mark remains visible beside the witness. A mark remains on paper.",
+              "2.1":"The hand holds a pencil beside another witness."}
+        terms=index_terms(text,GRAPH)
+        self.assertTrue(terms)
+        self.assertTrue(any(t["near"] for t in terms))
+        for t in terms:
+            self.assertIn(t["term"],t["quote"].casefold())
+            self.assertIn(t["quote"],text[t["passage"]])
+            self.assertTrue(all(0<=w<=1 for w in t["weights"].values()))
+
     def test_library(self):
         ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
         with tempfile.TemporaryDirectory() as tmp:

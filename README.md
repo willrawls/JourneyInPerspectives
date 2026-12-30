@@ -24,11 +24,11 @@ Use **Open log** in F6 for analysis.log under the application data directory. Lo
 
 **F4** toggles axis cruise. Hold a key to pivot, or hold Shift with it to reverse. The sixteen keys run from 1 through 9, then 0, minus, equals, left bracket, right bracket, semicolon and apostrophe on a US keyboard. Multiple keys work together. **Z / X** page backward and forward. The panel tracks the selected point through the primary observer. **Value** is the signed coordinate used in projection after time, observer gain, space influence, page emphasis and pivots. Zero means neutral. **View** is the angle between the positive axis and the viewing direction. Turning changes this angle. The last manual pivot appears below the bank. Space plays or pauses simulated time.
 
-The cruise wheel shows every dimension clockwise from the top. Positive coordinates extend outward and negative coordinates inward, with compressed lengths for readability. The legend labels up to five original and eight source axes, ranked separately by absolute contribution with the last selected axis pinned. Narrow views show just the wheel. **F9** lists every axis by name and value. Use arrows or Home and End to select, Enter to jump to its bank and F9 to close. Compare uses separate wheels for each observer. Launch with `--latest --play` to start the latest reading in motion.
+The map’s cruise wheel shows every dimension clockwise from the top. Positive coordinates extend outward and negative coordinates inward, with compressed lengths for readability. The legend labels up to five original and eight source axes, ranked separately by absolute contribution with the last selected axis pinned. Narrow views show just the wheel. **F9** lists every axis by name and value. Use arrows or Home and End to select, Enter to jump to its bank and F9 to close. Compare uses separate wheels for each observer. Launch with `--latest --play` to start the latest reading in motion.
 
 **R** resets pivots and camera in cruise. Toggle F4 off for regular number, bracket and zoom shortcuts. Bookmarks retain angles.
 
-Each pivot rotates the weighted coordinates in a plane before projection. Built-in axes pair with the next coordinate within their group, wrapping at 25. Added axes pair with successive informational coordinates. Inside a point the camera also turns with the pivot. Hidden groups stay off.
+Each pivot rotates the weighted coordinates in a plane before projection. Built-in axes pair with the next coordinate within their group, wrapping at 25. Added axes pair with successive informational coordinates. Inside a point the room turns around the projected axis while the camera stays under your control. Hidden groups stay off.
 
 ## Adding a text source
 
@@ -37,6 +37,14 @@ At the desired point, choose an observer with **O**, then press **F3**. Try the 
 The importer links each observation back to the current point. It matches whole names in the text against existing and newly created points, including later lines. Lines sharing a named existing subject also connect. Named dimensions gain emphasis. Imported rooms reuse linked artwork. This is local name matching, so use exact subject names for reliable links. The app opens the first new point and its perspective in cruise mode. Use O or P to revisit the perspectives.
 
 The photograph and source text stay under %LOCALAPPDATA%\JourneyInPerspectives in original.jpg and observers.jsonl. Importing the same file again adds another set. The public repository includes only the illustrative sample.
+
+## Exploring the words of a book
+
+Inside a point, labeled axes radiate from your position. Gold indicates source dimensions, white marks the selected axis, and + or − identifies the pole facing you. The room labels up to nine axes (five in a narrow pane). Use **F9** for the full list. Select a label or press its cruise key to emphasize that axis. Hold the key to pivot, Shift to reverse. **Shift + Enter** enters the active source dimension. **N** toggles the interpretation card.
+
+Mint points are words or two-word phrases extracted locally when you analyze a source. The index uses sentence overlap with the existing interpretation, term frequency and distinctiveness to choose terms. The seven highest-ranked terms share the room with related graph points. Rankings reflect the active axis, current point, observer subjects and reading, and terms found in the same sentences. They are estimates, not measured probabilities. Enter a term and use **F8** for its passage, occurrence count and relative associations. Term rooms reuse artwork from a related point.
+
+**Y** creates your own perspective starting with the selected term. Add subjects with Tab and save with Enter. Use **O**, **P** and **C** to compare observers. The same source can bring different terms forward in each pane. Older analyses without a term index can be indexed by applying a new reading.
 
 ## Inside a point
 
@@ -59,7 +67,7 @@ Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside Wil
 
 New profiles inherit the primary observer’s 100 weights and visual settings, adjusted by the selected subjects. They are stored locally in `%LOCALAPPDATA%\JourneyInPerspectives\observers.jsonl`. Names in that file refer to existing nodes and observers. Keep the base profile before its descendants. The editor adds profiles without modifying the shared graph.
 
-The featured destination must be a visible outgoing neighbor. A directly linked subject has priority, followed by a neighbor leading toward one of the observer’s subjects, then affinity across active dimensions. The current painting continues around the room if there are no eligible neighbors.
+Outside a source neighborhood, the featured destination must be a visible outgoing neighbor. A directly linked subject has priority, followed by a neighbor leading toward one of the observer’s subjects, then affinity across active dimensions. The current painting continues around the room if there are no eligible neighbors.
 
 ## Build and run
 

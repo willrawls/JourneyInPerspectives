@@ -9,7 +9,7 @@
 #include <functional>
 #include <sstream>
 
-enum Action {NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Cruise {
@@ -60,6 +60,7 @@ struct App: Cruise {
                 out<<winrt::to_string(node(m.focus).name)<<'\n'<<m.view<<' '<<m.second<<' '<<m.compare<<' '<<m.frame;
                 for(auto w:m.weight)out<<' '<<w;
                 out<<' '<<m.time<<' '<<m.yaw<<' '<<m.pitch<<' '<<m.zoom<<' '<<m.eye.x<<' '<<m.eye.y<<' '<<m.eye.z<<' '<<m.bank<<' '<<m.inside;
+                if(m.attention>=0)out<<" -1 "<<m.attention;
                 for(auto [k,v]:m.pivots)out<<' '<<k<<' '<<v;
                 out<<'\n';
             }
@@ -74,7 +75,10 @@ struct App: Cruise {
                 if(!(stream>>m.time>>m.yaw>>m.pitch>>m.zoom>>m.eye.x>>m.eye.y>>m.eye.z))continue;
                 if(stream>>m.bank){if(!(stream>>m.inside)||m.bank<0||m.bank>=5)continue;}
                 int k;float angle;
-                while(stream>>k>>angle)if(k>=0&&k<world.count()&&isfinite(angle))m.pivots[k]=angle;
+                while(stream>>k>>angle)if(isfinite(angle)){
+                    if(k>=0&&k<world.count())m.pivots[k]=angle;
+                    if(k==-1&&angle>=0&&angle<world.count())m.attention=int(angle);
+                }
                 auto it=world.ids.find(winrt::to_hstring(name).c_str());
                 if(it==world.ids.end()||m.view<0||m.second<0||max(m.view,m.second)>=int(world.obs.size())||
                    m.frame<0||m.frame>3||m.weight[m.frame]<=0||m.zoom<=0)continue;
@@ -89,13 +93,14 @@ struct App: Cruise {
         if(i!=s.focus){
             history.push_back(s);
             s.arrive(i);detail=true;arrival=0;
+            if(world.dimension(i)>=0)lastAxis=s.attention=world.dimension(i);
         }
         selected=i;s.eye={};s.zoom=1;
     }
     void previous(){
         if(flight.active()){flight={};selected=s.focus;return;}
         if(history.empty())return;
-        s=history.back();history.pop_back();selected=s.focus;arrival=0;
+        s=history.back();lastAxis=s.attention;history.pop_back();selected=s.focus;arrival=0;
     }
     void hit(R r,Action a,int i=0){hits.push_back({r,a,i});}
     void button(R r,const S& title,Action a,bool active=false,int i=0){
@@ -138,6 +143,9 @@ struct App: Cruise {
         int i=h.index,old=menu;menu=0;
         if(h.action==Weight||h.action==Restore)flight={};
         switch(h.action){
+        case AxisHit:
+            if(twice&&i>=100&&world.ids.contains(world.dimensions[i]))enter(world.id(world.dimensions[i]));
+            chooseAxis(i);break;
         case NodeHit:
             if(twice&&i!=selected)break;
             if(twice||selected==i||clean)enter(i);
@@ -149,7 +157,7 @@ struct App: Cruise {
         case Reset:enter(s.focus);s.yaw=s.inside?0.f:.55f;s.pitch=s.inside?0.f:.31f;break;
         case ObserverA:menu=old;openMenu(1);break;
         case ObserverB:menu=old;openMenu(2);break;
-        case Choose:(old==2?s.second:s.view)=i;break;
+        case Choose:(old==2?s.second:s.view)=i;selected=s.focus;break;
         case Compare:s.compare=!s.compare;
             if(s.compare&&s.view==s.second)s.second=(s.view+1)%int(world.obs.size());break;
         case Frame:s.frame=i;if(!s.weight[i])s.weight[i]=1;break;
@@ -170,7 +178,7 @@ struct App: Cruise {
             if(i<0){
                 marks.insert(marks.begin(),s);if(marks.size()>8)marks.pop_back();
                 bookmarks(true);menu=4;
-            }else{history.push_back(s);s=marks[i];selected=s.focus;playing=false;}
+            }else{history.push_back(s);s=marks[i];lastAxis=s.attention;selected=s.focus;playing=false;}
             break;
         default:break;
         }
@@ -258,12 +266,17 @@ struct App: Cruise {
         if(out&&ShellExecuteEx(&info)&&info.hProcess)libraryProcess=info.hProcess;
         else MessageBox(hwnd,L"Install Python 3.13+ with Tk and pythonw on PATH.",L"Source library",MB_ICONWARNING);
     }
+    void chooseAxis(int axis){
+        bankStart=axis<100?axis/16*16:100+(axis-100)/16*16;
+        lastAxis=s.attention=axis;
+        selected=s.focus;cruising=true;clean=false;menu=0;
+    }
     void openReading(analysis::Entry entry){
         if(entry.point<0)return;
         auto [point,axis,view]=entry;
         menu=0;enter(point);s.arrive(point);s.view=view;s.weight[2]=1;
-        bankStart=100+(axis-100)/16*16;lastAxis=axis;
-        cruising=detail=dirty=true;artOnly=clean=false;
+        chooseAxis(axis);
+        cruising=dirty=true;detail=world.terms.empty();artOnly=clean=false;
     }
     void checkLibrary(){
         if(!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
@@ -295,7 +308,7 @@ struct App: Cruise {
         box({0,0,W,H},0x020509,0,.78f);
         box({x,y,x+760,y+570},card,16);outline({x,y,x+760,y+570},edge,16);
         auto row=[&](float top,float height){return R{x+32,y+top,x+728,y+top+height};};
-        label(r.owner+(r.view>=0?L"    /    PERSPECTIVE":L"    /    DIMENSION")+
+        label(r.owner+(r.view>=0?L"    /    PERSPECTIVE":world.terms.contains(r.point)?L"    /    SOURCE TERM":L"    /    DIMENSION")+
             L"     ·     "+to_wstring(reading+1)+L" / "+to_wstring(world.readings.size()),row(18,26),14,sky,true);
         label(r.name,row(47,52),28,white,true);
         label(r.body,row(109,275),16,white,false,false,true);
@@ -325,13 +338,30 @@ struct App: Cruise {
             if(k==VK_END)axisCursor=world.count()-1;
             axisCursor=clamp(axisCursor,0,world.count()-1);
             if(k==VK_RETURN&&!repeat){
-                bankStart=axisCursor<100?axisCursor/16*16:100+(axisCursor-100)/16*16;
-                lastAxis=axisCursor;cruising=true;clean=false;menu=0;
+                chooseAxis(axisCursor);
             }
             return;
         }
         if(k==VK_F8&&menu!=5&&!repeat){
             if(menu==7){menu=0;return;}
+            if(world.terms.contains(s.focus)){
+                auto& t=world.terms.at(s.focus);
+                auto& n=node(s.focus);
+                S body=n.note+L"\n\nRelative association with source axes";
+                vector<pair<float,int>> ranks;
+                for(auto [dimension,a]:t.affinity)ranks.emplace_back(a,dimension);
+                sort(ranks.rbegin(),ranks.rend());
+                for(int j=0;j<min(6,int(ranks.size()));j++)
+                    body+=L"\n"+world.dimensions[ranks[j].second]+L"    "+to_wstring(lround(ranks[j].first*100))+L"%";
+                if(!t.nearby.empty()){
+                    body+=L"\n\nIn the same sentences   ";
+                    for(auto& [word,score]:t.nearby)body+=word+L"   ";
+                }
+                body+=L"\n\nClose and press Y to build your own perspective from this term.";
+                world.remember({t.word,t.source,body,n.inside,-1,s.focus});
+                for(int i=0;i<int(world.readings.size());i++)if(world.readings[i].point==s.focus)reading=i;
+                menu=7;return;
+            }
             if(world.readings.empty()){library();return;}
             reading=0;
             for(int i=0;i<int(world.readings.size());++i){
@@ -348,7 +378,7 @@ struct App: Cruise {
             if(k==VK_LEFT||k==VK_UP)reading=(reading+count-1)%count;
             if(k==VK_RETURN&&!repeat){
                 auto& r=world.readings[reading];menu=0;
-                if(r.view>=0)s.view=r.view;
+                if(r.view>=0){s.view=r.view;selected=s.focus;}
                 else{s.weight[2]=1;enter(r.point);s.arrive(r.point);}
             }
             return;
@@ -417,8 +447,10 @@ struct App: Cruise {
             if(k=='Z'||k=='X'){if(!repeat)pageCruise(world.count(),k=='X');return;}
             if(k=='R')s.pivots.clear();
             for(int i=0;i<16;i++)if(k==WPARAM(keys[i])){
-                if(!repeat&&bankStart+i<nextBank(world.count()))
+                if(!repeat&&bankStart+i<nextBank(world.count())&&s.weight[World::group(bankStart+i)]){
+                    if(!flight.active()&&s.attention!=bankStart+i)selected=s.focus;
                     pivot(s,bankStart+i,GetKeyState(VK_SHIFT)<0?-.06f:.06f);
+                }
                 return;
             }
         }
@@ -484,7 +516,11 @@ struct App: Cruise {
         case VK_ESCAPE:if(clean)clean=false;else previous();break;
         case VK_HOME:reset();break;
         case VK_BACK:previous();break;
-        case VK_RETURN:enter(selected);break;
+        case VK_RETURN:
+            if(cruising&&GetKeyState(VK_SHIFT)<0&&s.axis(world)>=100&&world.ids.contains(world.dimensions[s.axis(world)]))
+                enter(world.id(world.dimensions[s.axis(world)]));
+            else enter(selected);
+            break;
         case VK_TAB:do{s.frame=(s.frame+1)%4;}while(!s.weight[s.frame]);break;
         case VK_SPACE:playing=!playing;break;
         case 'C':s.compare=!s.compare;
@@ -494,6 +530,7 @@ struct App: Cruise {
 
         case VK_LEFT:case VK_RIGHT:{
             auto n=s.neighbors(world);
+            if(find(n.begin(),n.end(),selected)==n.end())selected=s.focus;
             n.insert(n.begin(),s.focus);
             int j=int(find(n.begin(),n.end(),selected)-n.begin());
             selected=n[(j+n.size()+(k==VK_LEFT?-1:1))%n.size()];
@@ -661,11 +698,70 @@ struct App: Cruise {
             }
         }
         if(!clean&&!flight.active()){
-            if(cruising)axisWheel(world,s,selected,view,r);
-            else if(!s.inside||w>550)compass(r);
+            if(cruising&&!s.inside)axisWheel(world,s,selected,view,r);
+            else if(!s.inside)compass(r);
         }
-        label(world.obs[view].name+L"   /   "+groups[s.frame],{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
+        label(world.obs[view].name+L"   /   "+(s.axis(world)>=0?world.dimensions[s.axis(world)]:S(groups[s.frame])),{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
         rt->PopAxisAlignedClip();
+    }
+    void roomAxes(R r,int view,vector<R>& used){
+        P o=centerOf(r);
+        int active=s.axis(world);
+        auto axesHere=s.prominent(s.live(world,s.focus,view),active);
+        stable_sort(axesHere.begin(),axesHere.end(),[&](int a,int b){
+            auto priority=[&](int k){return k==active?2:int(k>=100);};
+            return priority(a)>priority(b);
+        });
+        float w=r.right-r.left,h=r.bottom-r.top;
+        struct Caption{R tag; S name; C c; bool current;};
+        vector<Caption> captions;
+        int placed=0;
+        for(int k:axesHere){
+            V v=s.orbit(World::basis(k,s.page())).rotate(-s.yaw,-s.pitch);
+            bool reverse=v.z<0;
+            if(reverse)v=v*(-1);
+            float d=hypotf(v.x,v.y);
+            if(d<.001f){v.x=0;v.y=1;d=1;}
+            float dx=v.x/d,dy=-v.y/d;
+            float extent=min((w*.5f-22)/max(.001f,fabsf(dx)),
+                             (h*.47f-42)/max(.001f,fabsf(dy)));
+            bool current=k==active;
+            C c=current?white:tintAxis(s,k);
+            S name=(reverse?L"− ":L"+ ")+world.dimensions[k];
+            float half=min(w*.43f,13+3.35f*name.size());
+            R tag{};
+            bool found=false;
+            for(int attempt=0;attempt<72;attempt++){
+                float length=extent*(.91f-.15f*(attempt%4));
+                float offset=((attempt/4+1)/2)*23.f*((attempt/4)%2?1:-1);
+                float x=clamp(o.x+dx*length-dy*offset,r.left+half+6,r.right-half-6);
+                float y=o.y+dy*length+dx*offset;
+                tag={x-half,y-11,x+half,y+11};
+                if(tag.top<r.top+38||tag.bottom>r.bottom-4)continue;
+                if(any_of(used.begin(),used.end(),[&](R a){
+                    return tag.right+3>a.left&&tag.left-3<a.right&&tag.bottom+2>a.top&&tag.top-2<a.bottom;
+                }))continue;
+                found=true;break;
+            }
+            if(!found)continue;
+            float length=extent*(.58f+.35f*d);
+            P end{o.x+dx*length,o.y+dy*length};
+            line(o,end,c,current?.92f:.48f,current?2.4f:1.15f);
+            for(int j=1;j<=6;j++){
+                P p=lerp2(o,end,j/7.f);
+                line({p.x-dy*3,p.y+dx*3},{p.x+dy*3,p.y-dx*3},c,.7f);
+            }
+            for(float sign:{-1.f,1.f})line(end,{end.x-dx*10+sign*dy*4,end.y-dy*10-sign*dx*4},c,.85f,1.6f);
+            line(end,{clamp(end.x,tag.left,tag.right),clamp(end.y,tag.top,tag.bottom)},c,.62f);
+            captions.push_back({tag,name,c,current});
+            hit(tag,AxisHit,k);used.push_back(tag);
+            if(++placed>=(w<520?5:9))break;
+        }
+        for(auto& [tag,name,c,current]:captions){
+            box(tag,current?0x344968:0x11172a,5,.98f);outline(tag,c,5);
+            label(name,tag,12,c,true,true);
+        }
+        glow(o,25,gold,.8f);ring(o,8,white);dot(o,3,gold);
     }
     void drawRoom(R r,int view,P destination,float curl){
         if(artOnly)return;
@@ -674,24 +770,15 @@ struct App: Cruise {
         if(flight.active())return;
         float w=r.right-r.left;
         vector<R> used;
-        if(!clean&&cruising){
-            bool compact=w<610||r.bottom-r.top<485;
-            used.push_back({r.left,r.bottom-(compact?174:238),r.left+(compact?170:392),r.bottom});
-        }else if(!clean&&w>550)used.push_back({r.left,r.bottom-154,r.left+212,r.bottom});
         float top=r.top+39;
         R cardRect{};
         if(detail){
             float span=min(490.f,w-32);
             float left=(r.left+r.right-span)/2;
-            auto& focus=node(s.focus);
             R area{left,top,left+span,top+(span<385?137.f:111.f)};
             int related=s.theme(world,view);
             if(related!=s.focus)area.bottom+=33;
             cardRect=area;used.push_back(area);
-            box(area,0x050e1e,12,.88f);outline(area,edge,12);
-            label(focus.name,{left+16,top+5,area.right-78,top+40},21,colors[focus.group],true);
-            button({area.right-73,top+9,area.right-10,top+34},L"Hide N",Detail);
-            label(focus.inside,{left+16,top+43,area.right-14,area.bottom-5},14,white,false,false,true);
         }
         for(auto [p,i,offscreen]:points){
             float radius=offscreen?12.f:clamp(.058f*min(w,r.bottom-r.top)*s.zoom*2.6f/
@@ -699,29 +786,37 @@ struct App: Cruise {
             hit({p.x-radius,p.y-radius,p.x+radius,p.y+radius},NodeHit,i);
             used.push_back({p.x-radius,p.y-radius,p.x+radius,p.y+radius});
         }
+        roomAxes(r,view,used);
         // Give visible labels priority over direction markers.
         stable_sort(points.begin(),points.end(),[](auto a,auto b){return a.offscreen<b.offscreen;});
         for(auto [p,i,offscreen]:points){
             auto& n=node(i);
-            float half=max(30.f,11+4.3f*n.name.size());
+            float half=min(w*.46f,max(30.f,11+4.3f*world.title(i).size()));
             float x=clamp(p.x,r.left+half+6,r.right-half-6);
             for(int j=0;j<32;j++){
                 float y=p.y+(j%2?-1:1)*(29+27.f*(j/2));
                 R tag{x-half,y-12,x+half,y+12};
                 if(tag.top<top||tag.bottom>r.bottom-4)continue;
                 if(any_of(used.begin(),used.end(),[&](R a){return tag.right>a.left&&tag.left<a.right&&tag.bottom>a.top&&tag.top<a.bottom;}))continue;
-                C tint=colors[n.group];
+                C tint=world.terms.contains(i)?0x73f1d0:colors[n.group];
                 line(p,{x,y},tint,.42f);
                 box(tag,0x071321,6,.92f);outline(tag,i==selected?tint:edge,6);
-                label(n.name,tag,13,offscreen?dim:tint,true,true);
+                label(world.title(i),tag,13,offscreen?dim:tint,true,true);
                 hit(tag,NodeHit,i);used.push_back(tag);break;
             }
         }
         if(detail){
             hit(cardRect,Detail);
             int related=s.theme(world,view);
+            auto& focus=node(s.focus);
+            R area=cardRect;
+            float left=area.left;
+            box(area,0x050e1e,12,.88f);outline(area,edge,12);
+            label(world.title(s.focus),{left+16,top+5,area.right-78,top+40},21,colors[focus.group],true);
+            button({area.right-73,top+9,area.right-10,top+34},L"Hide N",Detail);
+            label(focus.inside,{left+16,top+43,area.right-14,area.bottom-(related!=s.focus?37.f:5.f)},14,white,false,false,true);
             if(related!=s.focus)button({cardRect.left+12,cardRect.bottom-36,cardRect.right-12,cardRect.bottom-7},
-                world.obs[view].name+L"   →   "+node(related).name,Follow,true,related);
+                world.obs[view].name+L"   →   "+world.title(related),Follow,true,related);
         }
         if(points.empty())label(L"No visible links. Raise another space.",r,15,gold,true,true);
     }
@@ -752,7 +847,7 @@ struct App: Cruise {
                      destination.y+spread*(dx*sinf(theta)+dy*cosf(theta))};
         };
         P origin=loc(s.focus,s.time);
-        auto nearIds=s.neighbors(world);
+        auto nearIds=s.neighbors(world,view);
         if(nearIds.empty())label(L"No visible links. Go back or raise another space.",
             {r.left+5,r.top+40,r.right-5,r.top+68},13,gold,true,true);
         vector<pair<int,P>> pts{{s.focus,origin}};
@@ -791,7 +886,7 @@ struct App: Cruise {
         for(auto [i,p]:pts){
             if(!inside(r,p)||(flight.active()&&(!inner||flight.depth<.55f)))continue;
             auto& n=node(i);bool root=i==s.focus,sel=i==selected;
-            float half=max(31.f,10+4.4f*n.name.size()),x=clamp(p.x,r.left+half+4,r.right-half-4);
+            float half=min(w*.46f,max(31.f,10+4.4f*world.title(i).size())),x=clamp(p.x,r.left+half+4,r.right-half-4);
             R tag{};
             for(int j=0;j<24;j++){
                 float y=p.y+(j%2?-1:1)*((root?48:30)+j/2*27.f);
@@ -803,7 +898,7 @@ struct App: Cruise {
             C c=colors[n.group];
             line(p,{x,(tag.top+tag.bottom)/2},c,.42f);
             box(tag,0x0a1423,6,.95f);outline(tag,sel?c:edge,6);
-            label(n.name,tag,root?15:13,sel?white:c,true,true);if(!flight.active())hit(tag,NodeHit,i);
+            label(world.title(i),tag,root?15:13,sel?white:c,true,true);if(!flight.active())hit(tag,NodeHit,i);
         }
     }
     void panel(float x){
@@ -1217,6 +1312,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
                 check(!r.body.empty());app.draw();app.key(VK_RIGHT);
             }
             app.key(VK_F8);check(!app.menu);
+            if(!app.world.terms.empty()){
+                app.key(VK_F7);
+                auto nearby=app.s.neighbors(app.world);
+                if(!nearby.empty()&&app.world.terms.contains(nearby.front())){
+                    app.key(VK_RIGHT);check(app.selected==nearby.front());
+                    app.key(VK_RETURN);app.draw();
+                    app.key(VK_F8);check(app.world.readings[app.reading].point==app.s.focus);app.draw();
+                    app.key(VK_ESCAPE);app.key(VK_BACK);
+                    app.key(VK_F7);app.key('1');app.draw();
+                }
+            }
             for(auto& [name,source]:app.world.aiViews){
                 app.s.view=analysis::observer(app.world,name);
                 app.draw();

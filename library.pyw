@@ -12,6 +12,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 from tkinter.scrolledtext import ScrolledText
 import winreg
 
+from terms import index_terms
 from interpret import init_log, log, options, TOKEN, MODEL, analyze, chunks, collect, read, save
 
 
@@ -277,7 +278,7 @@ class Library:
             try:
                 graph=analyze(key.strip(),parts,self.catalog,self.prior,self.events.put,**settings,
                               cache=self.folder/"Excerpts",fresh=fresh)
-                self.events.put(graph)
+                self.events.put((graph,index_terms(parts,graph)))
             except Exception as exc:
                 log.error("Analysis stopped type=%s",type(exc).__name__)
                 self.events.put(exc)
@@ -298,18 +299,18 @@ class Library:
                     messagebox.showerror("Analysis",str(result) if isinstance(result,ValueError)
                                          else "Unable to complete analysis. Check the source and connection.")
                 else:
-                    self.draft=result
+                    self.draft,self.terms=result
                     self.passes["values"]=[f"Pass {i+1}" for i in range(len(self.history))]+["Proposed revision"]
                     self.passes.current(len(self.history))
                     self.status.set("Review this proposed revision before applying it.")
-                    self.display(self.files+"\n\n"+describe(result))
+                    self.display(self.files+"\n\n"+describe(self.draft)+"\n\nSource terms\n"+", ".join(t["term"] for t in self.terms))
                     self.apply.configure(state="normal")
         except Empty:
             pass
         self.root.after(100,self.poll)
 
     def commit(self):
-        record=dict(collection=self.folder.name,analysis=self.draft,files=self.files,**self.used)
+        record=dict(collection=self.folder.name,analysis=self.draft,terms=getattr(self,"terms",[]),files=self.files,**self.used)
         from uuid import uuid4
         save(self.folder/("pass-"+uuid4().hex+".json"),record)
         save(self.session.with_suffix(".result"),record)
