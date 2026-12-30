@@ -343,6 +343,9 @@ if __name__=="__main__":
     if getattr(sys, "frozen", False):
         # Native launches supply a script path. Dispatch only bundled code.
         tool = Path(sys.argv.pop(1)).name
+        if tool == "node_pictures.py":
+            import node_pictures
+            sys.exit(node_pictures.main(Path(sys.argv[1])))
         import updates
         if tool == "--updates":
             sys.exit(updates.startup(int(sys.argv[1]),int(sys.argv[2])))

@@ -109,7 +109,15 @@ The photograph and source text stay under %LOCALAPPDATA%\JourneyInPerspectives i
 
 ## Exploring the words of a book
 
-Inside a point, labeled axes radiate from your position. Gold indicates source dimensions, white marks the selected axis, and + or − identifies the pole facing you. The room labels up to nine axes (five in a narrow pane). Use **F9** for the full list. Select a label or press its cruise key to emphasize that axis. Hold the key to pivot, Shift to reverse. **Shift + Enter** enters the active source dimension. **N** toggles the interpretation card.
+Inside a point, labeled axes radiate from your position. Gold indicates source dimensions, white marks the selected axis, and + or − identifies the pole facing you. The room labels up to nine axes (five in a narrow pane). Use **F9** for the full list. Select a label or press its cruise key to emphasize that axis. Hold the key to pivot, Shift to reverse. **Shift + Enter** enters the active source dimension. **N** toggles the interpretation card. Your choice survives navigation, replay, and restarts.
+
+### Node pictures
+
+**Ctrl+M** opens picture settings. Turn on Bing Images to search after resting inside a node for 0.6 seconds. The default is off. Transparency starts at 10% (90% opacity before lighting). At 100%, searches stop. The picture follows the camera and takes its tint from the room's energy waves. The reverse side mirrors the front, with a soft fade near the poles.
+
+The helper sends short node labels, including source terms, to Bing. The explorer node uses a generic silhouette query. No AI key is required. The helper requests filtered wide previews from public Bing Images results. Matches and filtering are imperfect and page changes can interrupt lookup. Missing pictures leave the existing background in place. Check rights before reusing any picture.
+
+Up to 100 JPEG previews and their source links are cached under `%LOCALAPPDATA%\JourneyInPerspectives\NodePictures`. Close Journey and remove this folder to clear the cache. Pictures stay outside collection exports. The Windows installer includes Pillow. For a source build install Pillow in the Python environment used by pythonw.exe.
 
 Mint points are words or two-word phrases extracted locally when you analyze a source. The index uses sentence overlap with the existing interpretation, term frequency and distinctiveness to choose terms. The seven highest-ranked terms share the room with related graph points. Rankings reflect the active axis, current point, observer subjects and reading, and terms found in the same sentences. They are estimates, not measured probabilities. Enter a term and use **F8** for its passage, occurrence count and relative associations.
 

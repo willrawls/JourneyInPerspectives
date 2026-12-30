@@ -19,6 +19,8 @@ static filesystem::path supportProgram(const filesystem::path& dir){
     return filesystem::exists(packaged)?packaged:filesystem::path(L"pythonw.exe");
 }
 
+#include "pictures.h"
+
 static winrt::fire_and_forget requestPin(HWND window){
     using namespace winrt::Windows::UI::Shell;
     try{
@@ -39,6 +41,8 @@ enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTo
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
     Art art;
+    Pictures pictures;
+    void toggleCard(){detail=!detail;pictures.save(detail);dirty=true;}
     filesystem::path personal;
     bool artOnly=false,ambient=true;
     float idleFrame=0,zoomGoal=0;
@@ -75,7 +79,7 @@ struct App: Connections {
     Visit visit()const{return {s,selected,bankStart,lastAxis,cruising,detail,clean,artOnly};}
     void restoreVisit(const Visit& v){
         s=v.state;selected=v.selected;bankStart=v.bank;lastAxis=v.axis;
-        cruising=v.cruise;detail=v.detail;clean=v.clean;artOnly=v.artOnly;
+        cruising=v.cruise;clean=v.clean;artOnly=v.artOnly;
         zoomGoal=0;flight={};arrival=1;arrived=0;dirty=true;
     }
     void remember(){history.push_back(visit());forwardVisits.clear();}
@@ -278,7 +282,7 @@ struct App: Connections {
         menu=0;
         if(i!=s.focus){
             remember();
-            s.arrive(i);detail=true;arrival=0;
+            s.arrive(i);arrival=0;
             if(world.dimension(i)>=0)lastAxis=s.attention=world.dimension(i);
         }
         zoomGoal=0;selected=i;s.eye={};s.zoom=1;
@@ -292,10 +296,9 @@ struct App: Connections {
         to.push_back(visit());restoreVisit(from.back());from.pop_back();
     }
     void home(){
-        reset();artOnly=clean=false;detail=true;
+        reset();artOnly=clean=false;
         if(latest.point>=0){
             s.arrive(s.focus);s.sourceOnly=true;chooseAxis(latest.dimension);
-            detail=false;
             s.face(s.direction(world,latest.point,s.view,s.time));
         }
     }
@@ -444,7 +447,7 @@ struct App: Connections {
         case Create:beginObserver();break;
         case MapView:toggleMap();break;
         case Full:fullscreen();break;
-        case Detail:detail=!detail;break;
+        case Detail:toggleCard();break;
         case Bank:s.bank=(s.bank+1)%5;break;
         case Hide:clean=!clean;break;
         case Save:menu=old;openMenu(4);break;
@@ -459,7 +462,7 @@ struct App: Connections {
     }
     void toggleMap(){
         zoomGoal=0;flight={};selected=s.focus;
-        if(!s.inside){s.arrive(s.focus);detail=true;}
+        if(!s.inside){s.arrive(s.focus);}
         else{s.inside=false;s.yaw=.55f;s.pitch=.31f;s.eye={};s.zoom=1;}
     }
     int rowIndex=0;
@@ -880,7 +883,7 @@ struct App: Connections {
         auto [point,axis,view]=entry;
         menu=0;enter(point);s.arrive(point);s.sourceOnly=true;s.view=view;s.weight[2]=1;
         chooseAxis(axis);
-        cruising=dirty=true;detail=world.terms.empty();artOnly=clean=false;
+        cruising=dirty=true;artOnly=clean=false;
     }
     void selectCollection(const S& name,analysis::Entry entry){
         if(entry.point>=0)activateCollection(name,entry);
@@ -957,6 +960,12 @@ struct App: Connections {
     }
     void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
+        if(!menu&&!ctrl&&k=='N'){if(!repeat)toggleCard();return;}
+        if(!menu&&ctrl&&k=='M'){
+            if(!repeat&&DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(105),hwnd,Pictures::dialog,
+                                       reinterpret_cast<LPARAM>(&pictures))==IDOK)pictures.save(detail);
+            return;
+        }
         if(!menu&&ctrl&&shift&&k=='P'){if(!repeat)previewPrompt();return;}
         if(!menu&&ctrl&&k=='I'){if(!repeat)interpretView();return;}
         if(journeys.replaying()){
@@ -1042,7 +1051,7 @@ struct App: Connections {
                     int axis=world.dimension(point);
                     if(world.terms.contains(point))axis=world.dimension(node(point).links.front());
                     s.weight[2]=1;enter(point);s.arrive(point);chooseAxis(axis);
-                    detail=true;s.compare=false;
+                    s.compare=false;
                 }
             }
             return;
@@ -1133,7 +1142,7 @@ struct App: Connections {
             if(k==VK_RETURN||(k>='1'&&k<='4')){
                 if(k!=VK_RETURN)hub=int(k-'1');
                 int i=world.id(hubs[hub]);
-                enter(i);s.sourceOnly=false;s.weight[node(i).group]=1;s.arrive(i);detail=true;artOnly=false;
+                enter(i);s.sourceOnly=false;s.weight[node(i).group]=1;s.arrive(i);artOnly=false;
             }
             if(k==VK_F3){menu=0;addSource();}
             if(k==VK_F4){menu=0;cruising=true;clean=false;}
@@ -1248,7 +1257,6 @@ struct App: Connections {
         case '0':if(s.inside&&!flight.active()){s.yaw+=3.14159265f;s.pitch=0;}return;
         case '9':if(s.inside&&!flight.active())enter(s.theme(world,s.view));return;
         case 'M':toggleMap();return;
-        case 'N':detail=!detail;return;
         case 'X':s.bank=(s.bank+1)%5;return;
         case 'Z':s.bank=(s.bank+4)%5;return;
         case 'O':openMenu(1);return;
@@ -1325,6 +1333,7 @@ struct App: Connections {
             if(second!=journeys.stamp/1000)dirty=true;
         }
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        if(pictures.update(art,world,s,device,dt))dirty=true;
         if(journeys.replaying()){
             if(!journeys.paused){
                 art.advance(dt);
@@ -1766,7 +1775,7 @@ struct App: Connections {
                 L"O / P   Observers     C   Compare     Ctrl+P   New observer     Ctrl+N   Name",
                 L"M   Map     N   Details     H   Panels     U   Art only     F11   Full screen",
                 L"Space   Play     , / .   Step     F   Speed     T   Trails     Ctrl+Space   Drift",
-                L"Ctrl+D   Artwork     Ctrl+G   Original links     F2   Sketch     F5   Photo",
+                L"Ctrl+M   Bing pictures    Ctrl+D   Artwork    Ctrl+G   Originals    F2   Sketch    F5   Photo",
                 L"DIMENSIONS AND SOURCES",
                 L"Ctrl+K   Cruise     Ctrl+A   Axes     Z / X   Banks     Shift   Reverse pivot",
                 L"Ctrl+1–4   Space     Ctrl+[ / ]   Influence     Shift+Enter   Visit cruise axis",
@@ -2042,6 +2051,9 @@ struct App: Connections {
             check(images.insert(sample).second);
         }
         s.arrive(world.id(L"World"));s.view=1;draw();auto first=sample;
+        art.picture=art.sheets.begin()->second.texture;art.pictureNode=s.focus;
+        art.opacity=.9f;draw();check(sample!=first);
+        art.opacity=0;draw();check(sample==first);art.picture.Reset();
         s.view=2;draw();check(first!=sample);
         s.yaw=3.14159265f;draw();check(first!=sample);
         s.compare=true;artOnly=false;clean=false;draw();
@@ -2233,6 +2245,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             }
             auto temp=filesystem::temp_directory_path()/(L"Journey-test-"+to_wstring(GetCurrentProcessId())+L".jsonl");
             check(!filesystem::exists(temp));
+            auto prefs=temp.parent_path()/(L"jip-display-test-"+to_wstring(GetCurrentProcessId()));
+            filesystem::create_directories(prefs);
+            Pictures saved;bool visible=true;
+            saved.load(prefs,{},visible);saved.enabled=true;saved.save(false);
+            Pictures savedPrefs;savedPrefs.load(prefs,{},visible);
+            check(!visible&&savedPrefs.enabled&&savedPrefs.transparency==10);
+            filesystem::remove(prefs/L"display.txt");filesystem::remove(prefs);
             app.personal=temp;
             app.beginName();app.character(L'M');app.character(L'a');app.character(L'y');app.character(L'a');
             app.saveName(temp);
@@ -2336,7 +2355,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.key(VK_RIGHT);
             for(int i=0;i<5;i++)app.key(VK_PRIOR,i!=0);
             for(int i=0;i<100;i++)app.advance(.016f);
-            check(app.s.focus==first&&app.history.size()==1&&app.s.inside&&app.detail);
+            check(app.s.focus==first&&app.history.size()==1&&app.s.inside&&!app.detail);
+            app.key('N',true);check(!app.detail);
+            app.key('N');check(app.detail);
+            check(Pictures::subject(app.world,app.world.id(L"You"))==L"human silhouette horizon");
             app.key(VK_NEXT);
             for(int i=0;i<4;i++)app.key(VK_DOWN,true);
             for(int i=0;i<100;i++)app.advance(.016f);
@@ -2378,6 +2400,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
+            if(!testing&&!render)app.pictures.load(dir,filesystem::path(path).parent_path(),app.detail);
             askName=!app.readName(dir/L"explorer.txt");
             if(edition){
                 dir=dir/L"PerspectiveSources"/L"Imports"/editionId;

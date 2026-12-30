@@ -40,3 +40,16 @@ BEGIN
     DEFPUSHBUTTON "&Copy prompt",IDOK,236,250,103,23
     PUSHBUTTON "Close",IDCANCEL,345,250,85,23
 END
+
+105 DIALOGEX 0, 0, 302, 135
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
+CAPTION "Node pictures"
+FONT 10, "Segoe UI"
+BEGIN
+    AUTOCHECKBOX "Find pictures on Bing Images inside nodes",1101,12,10,276,15
+    LTEXT "Sends short node labels, including terms from your sources, to Bing. Pictures and source links are cached locally.",-1,12,31,278,32
+    LTEXT "Transparency (0 to 100%)",-1,12,72,138,16
+    EDITTEXT 1102,156,69,40,17,ES_NUMBER | WS_TABSTOP
+    DEFPUSHBUTTON "Save",IDOK,160,102,62,21
+    PUSHBUTTON "Cancel",IDCANCEL,228,102,62,21
+END

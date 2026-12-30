@@ -29,6 +29,9 @@ struct Art {
     ComPtr<ID3D11SamplerState> sampler;
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11RenderTargetView> target;
+    ComPtr<ID3D11ShaderResourceView> picture;
+    int pictureNode=-1;
+    float opacity=0;
     struct Params {
         float cx,cy,focal,mask;
         float yaw,pitch,style,turn;
@@ -37,6 +40,7 @@ struct Art {
         float clock,seed,field,blend;
         float ex,ey,ez,energy;
         float sx,sy,sz,sw;
+        float alpha,pad[3];
     };
     static constexpr auto source=R"HLSL(
 cbuffer Params : register(b0) {
@@ -47,7 +51,9 @@ cbuffer Params : register(b0) {
     float4 motion;
     float4 eye;
     float4 weights;
+    float4 photo;
 };
+Texture2D room : register(t3);
 Texture2D previous : register(t2);
 Texture2D subject : register(t0);
 Texture2D related : register(t1);
@@ -65,15 +71,20 @@ float hash31(float3 p) {
     p+=dot(p,p.yzx+33.33);
     return frac((p.x+p.y)*p.z);
 }
+void palette(out float3 filament,out float3 warmth){
+    float seed=motion.y;
+    float3 ice=.55+.43*cos(seed+weights.x*2+float3(0,2.1,4.2));
+    float3 ember=.53+.44*cos(seed+weights.z*2+float3(3.2,5.3,1.1));
+    filament=lerp(ice,float3(.36,.9,1),.38);
+    warmth=lerp(ember,float3(1,.55,.18),.48);
+}
 float3 environment(float3 ray) {
     float time=motion.x,seed=motion.y;
     float3 drift=float3(sin(time*.23+seed),cos(time*.17+seed),sin(time*.13))*.19;
     float3 origin=eye.xyz+drift;
     float3 sky=float3(.009,.019,.055);
-    float3 ice=.55+.43*cos(seed+weights.x*2+float3(0,2.1,4.2));
-    float3 ember=.53+.44*cos(seed+weights.z*2+float3(3.2,5.3,1.1));
-    float3 filament=lerp(ice,float3(.36,.9,1),.38);
-    float3 warmth=lerp(ember,float3(1,.55,.18),.48);
+    float3 filament,warmth;
+    palette(filament,warmth);
     [unroll] for(int i=0;i<3;i++){
         float radius=4.5+i*5.5;
         float along=dot(origin,ray);
@@ -146,6 +157,20 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
     float3 veil=(.5+.5*cos(lon*6+lat*12+camera.z))*tint.rgb*.06;
     col=lerp(col*tint.rgb*tint.a,deep+veil,poles);
     }
+    if(photo.x>0){
+        // Fold longitude at the sides so both edges meet their mirror.
+        // Use the field's world ray and fade out before the polar singularity.
+        float longitude=atan2(ray.x,abs(ray.z)+.00001);
+        float latitude=asin(clamp(ray.y,-1.,1.));
+        float2 coord=.5+float2(longitude/3.14159,-latitude/1.76715);
+        float3 pixelColor=room.SampleLevel(linearClamp,coord,0).rgb;
+        float light=dot(pixelColor,float3(.2126,.7152,.0722));
+        float3 cool,hot;
+        palette(cool,hot);
+        float3 toned=lerp(pixelColor,light*lerp(cool,hot,light),.65)*tint.rgb;
+        float alpha=photo.x*(1-smoothstep(.58,.88,abs(latitude)));
+        col+=alpha*.52*toned*(1-saturate(col));
+    }
     if(motion.w<1){
         float2 bufferSize;
         previous.GetDimensions(bufferSize.x,bufferSize.y);
@@ -180,6 +205,9 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         }
     }
     void loadTile(ID3D11Device* device,const filesystem::path& path,int sheet){
+        sheets[sheet].texture=decode(device,path);
+    }
+    static ComPtr<ID3D11ShaderResourceView> decode(ID3D11Device* device,const filesystem::path& path,UINT limit=8192){
         ComPtr<IWICImagingFactory> factory;
         ok(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
         ComPtr<IWICBitmapDecoder> decoder;
@@ -191,7 +219,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         ok(rgba->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
         D3D11_TEXTURE2D_DESC td{};
         ok(rgba->GetSize(&td.Width,&td.Height));
-        check(td.Width>0&&td.Width<=8192&&td.Height>0&&td.Height<=8192);
+        check(td.Width>0&&td.Width<=limit&&td.Height>0&&td.Height<=limit);
         vector<BYTE> bytes(size_t(td.Width)*td.Height*4);
         ok(rgba->CopyPixels(nullptr,td.Width*4,UINT(bytes.size()),bytes.data()));
         td.MipLevels=td.ArraySize=td.SampleDesc.Count=1;
@@ -200,7 +228,9 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         D3D11_SUBRESOURCE_DATA init{bytes.data(),td.Width*4,0};
         ComPtr<ID3D11Texture2D> texture;
         ok(device->CreateTexture2D(&td,&init,&texture));
-        ok(device->CreateShaderResourceView(texture.Get(),nullptr,&sheets[sheet].texture));
+        ComPtr<ID3D11ShaderResourceView> result;
+        ok(device->CreateShaderResourceView(texture.Get(),nullptr,&result));
+        return result;
     }
     void loadPhoto(ID3D11Device* device,const filesystem::path& path){
         try{loadTile(device,path,-1);}
@@ -252,7 +282,8 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         V origin=state.eye;
         if(origin.length()>2)origin=origin*(2/origin.length());
         args.ex=origin.x;args.ey=origin.y;args.ez=origin.z;
-        if(args.field>0){
+        if(state.inside&&picture&&state.focus==pictureNode)args.alpha=opacity;
+        if(args.field>0||args.alpha>0){
             // Stable phase per point. The four group strengths and the
             // observer's weighting determine palette and shell orientation.
             unsigned hash=2166136261u;
@@ -269,8 +300,8 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         bool original=useSketch&&world.nodes[state.focus].name==L"Drawing"&&sheets.contains(-1);
         if(original)args.ax=-1;
         ctx->UpdateSubresource(constants.Get(),0,nullptr,&args,0,0);
-        ID3D11ShaderResourceView* resources[]={sheets.at(original?-1:a/4).texture.Get(),sheets.at(b/4).texture.Get(),from.view.Get()};
-        ctx->PSSetShaderResources(0,3,resources);
+        ID3D11ShaderResourceView* resources[]={sheets.at(original?-1:a/4).texture.Get(),sheets.at(b/4).texture.Get(),from.view.Get(),picture.Get()};
+        ctx->PSSetShaderResources(0,4,resources);
         ctx->Draw(3,0);
     }
     void end(){
