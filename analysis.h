@@ -34,6 +34,11 @@ inline Entry apply(World& w,const JsonObject& record){
     auto graph=record.GetNamedObject(L"analysis");
     auto fields=graph.GetNamedArray(L"axes"),views=graph.GetNamedArray(L"views");
     check(!owner.empty()&&fields.Size()&&views.Size()&&fields.Size()<=32&&views.Size()<=32);
+    auto evidence=[](const JsonObject& object){
+        S quote=object.GetNamedString(L"quote",L"").c_str();
+        if(quote.empty())return S{};
+        return L"“"+quote+L"”     ·     "+S(object.GetNamedString(L"passage",L"").c_str());
+    };
     vector<pair<int,int>> ids;
     set<S> seen;
     for(auto value:fields){
@@ -75,10 +80,12 @@ inline Entry apply(World& w,const JsonObject& record){
         auto it=find(w.dimensions.begin(),w.dimensions.end(),related);
         check(it!=w.dimensions.end());
         int k=int(it-w.dimensions.begin());
+        S body=n.inside+L"\n";
         int primary=-1;
         for(auto link:a.GetNamedArray(L"links")){
             int j=w.id(link.GetObject().GetNamedString(L"target").c_str());
             check(i!=j);
+            body+=L"\n"+w.nodes[j].name+L"    "+S(link.GetObject().GetNamedString(L"why",L"").c_str());
             if(primary<0&&!seen.contains(w.nodes[j].name))primary=j;
             if(find(n.links.begin(),n.links.end(),j)==n.links.end()){
                 n.links.push_back(j);w.nodes[j].links.push_back(i);
@@ -86,6 +93,7 @@ inline Entry apply(World& w,const JsonObject& record){
             }
             w.nodes[j].c[d]=.88f;
         }
+        w.remember({n.name,owner,body,evidence(a),-1,i});
         check(primary>=0);
         auto& base=w.nodes[primary];
         n.art=base.art;
@@ -112,6 +120,10 @@ inline Entry apply(World& w,const JsonObject& record){
         }
         if(id>=0){w.obs[id]=o;w.obs.pop_back();}
         else{id=int(w.obs.size())-1;w.aiViews[name]=owner;}
+        S body=v.GetNamedString(L"reading",L"").c_str();
+        body+=L"\n\nThrough "+w.obs[base].name+L"     /     ";
+        for(int target:subjects)body+=w.nodes[target].name+L"   ";
+        w.remember({name,owner,body,evidence(v),id,-1});
         if(first<0)first=id;
     }
     return {ids.front().first,ids.front().second,first};

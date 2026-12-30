@@ -80,6 +80,12 @@ struct World {
     map<S,int> ids;
     map<S,pair<S,int>> aiAxes;
     map<S,S> aiViews;
+    struct Reading {S name,owner,body,evidence;int view=-1,point=-1;};
+    vector<Reading> readings;
+    void remember(Reading reading){
+        for(auto& r:readings)if(r.name==reading.name&&r.view==reading.view){r=move(reading);return;}
+        readings.push_back(move(reading));
+    }
     map<S,vector<pair<int,int>>> aiEdges;
     int id(const S& name)const{return ids.at(name);}
     void load(const filesystem::path& file){

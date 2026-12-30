@@ -45,7 +45,7 @@ struct Cruise:Perspectives {
             line({l+23,y+step-2},{l+23+(b-l-73)*world.nodes[selected].c[k],y+step-2},c,.55f);
         }
         float y=143+step*16;
-        label(L"Hold to pivot   ·   Shift reverses\nF2   Sketch     F6   AI library\nR   Reset angles and camera",{l,y,b,y+62},13,gold,false,false,true);
+        label(L"Hold to pivot   ·   Shift reverses\nF2   Sketch     F6   AI library\nF8   Read evidence    R   Reset",{l,y,b,y+62},13,gold,false,false,true);
     }
     ComPtr<ID2D1Bitmap> sketch;
     int hub=0;

@@ -5,6 +5,7 @@
 // Private observer definitions reference stable names, never temporary menu rows.
 struct Perspectives:Panorama {
     S draft,message;
+    analysis::Entry latest{-1,-1,-1};
     vector<int> topics;
     int cursor=0;
     bool uniqueName(const World& w,const S& name)const{
@@ -20,7 +21,7 @@ struct Perspectives:Panorama {
                 auto j=JsonObject::Parse(winrt::to_hstring(row));
                 if(j.HasKey(L"analysis")){
                     World next=w;
-                    analysis::apply(next,j);
+                    latest=analysis::apply(next,j);
                     w=move(next);continue;
                 }
                 if(j.HasKey(L"source")){

@@ -258,6 +258,13 @@ struct App: Cruise {
         if(out&&ShellExecuteEx(&info)&&info.hProcess)libraryProcess=info.hProcess;
         else MessageBox(hwnd,L"Install Python 3.13+ with Tk and pythonw on PATH.",L"Source library",MB_ICONWARNING);
     }
+    void openReading(analysis::Entry entry){
+        if(entry.point<0)return;
+        auto [point,axis,view]=entry;
+        menu=0;enter(point);s.arrive(point);s.view=view;s.weight[2]=1;
+        bankStart=100+(axis-100)/16*16;lastAxis=axis;
+        cruising=detail=dirty=true;artOnly=clean=false;
+    }
     void checkLibrary(){
         if(!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
         DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
@@ -271,19 +278,57 @@ struct App: Cruise {
             string data((istreambuf_iterator<char>(in)),{});in.close();
             auto record=winrt::Windows::Data::Json::JsonObject::Parse(winrt::to_hstring(data));
             World next=world;
-            auto [point,axis,view]=analysis::apply(next,record);
+            auto entry=analysis::apply(next,record);
             ofstream out(personal,ios::app);
             out<<winrt::to_string(record.Stringify())<<'\n';out.close();check(bool(out));
-            world=move(next);enter(point);s.arrive(point);s.view=view;s.weight[2]=1;
-            bankStart=100+(axis-100)/16*16;lastAxis=axis;
-            cruising=detail=dirty=true;artOnly=clean=false;
+            world=move(next);latest=entry;openReading(latest);
             filesystem::remove(session,ec);
         }catch(...){
+            ofstream(personal.parent_path()/L"analysis.log",ios::app)<<time(nullptr)<<" ERROR native analysis import failed\n";
             MessageBox(hwnd,L"Could not apply those links. The proposed pass remains in PerspectiveSources.",L"Journey",MB_ICONWARNING);
         }
     }
+    int reading=0;
+    void readingCard(){
+        auto& r=world.readings[reading];
+        float x=(W-760)/2,y=(H-570)/2;
+        box({0,0,W,H},0x020509,0,.78f);
+        box({x,y,x+760,y+570},card,16);outline({x,y,x+760,y+570},edge,16);
+        auto row=[&](float top,float height){return R{x+32,y+top,x+728,y+top+height};};
+        label(r.owner+(r.view>=0?L"    /    PERSPECTIVE":L"    /    DIMENSION")+
+            L"     ·     "+to_wstring(reading+1)+L" / "+to_wstring(world.readings.size()),row(18,26),14,sky,true);
+        label(r.name,row(47,52),28,white,true);
+        label(r.body,row(109,275),16,white,false,false,true);
+        label(r.evidence,row(390,108),17,gold,false,false,true);
+        label(L"←  →   Browse       Enter   "+S(r.view>=0?L"Use perspective":L"Enter point")+
+            L"       F8   Close       F6   Full reading",row(510,40),14,sky,true);
+    }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(k==VK_F8&&menu!=5&&!repeat){
+            if(menu==7){menu=0;return;}
+            if(world.readings.empty()){library();return;}
+            reading=0;
+            for(int i=0;i<int(world.readings.size());++i){
+                auto& r=world.readings[i];
+                if(r.point==s.focus)reading=i;
+                if(r.view==s.view){reading=i;break;}
+            }
+            menu=7;return;
+        }
+        if(menu==7&&k!=VK_F6&&k!=VK_F7){
+            int count=int(world.readings.size());
+            if(k==VK_ESCAPE)menu=0;
+            if(k==VK_RIGHT||k==VK_DOWN)reading=(reading+1)%count;
+            if(k==VK_LEFT||k==VK_UP)reading=(reading+count-1)%count;
+            if(k==VK_RETURN&&!repeat){
+                auto& r=world.readings[reading];menu=0;
+                if(r.view>=0)s.view=r.view;
+                else{s.weight[2]=1;enter(r.point);s.arrive(r.point);}
+            }
+            return;
+        }
+        if(k==VK_F7&&menu!=5){if(!repeat)openReading(latest);return;}
         if(k==VK_F6&&menu!=5){if(!repeat){menu=0;library();}return;}
         if(menu==6){
             if(repeat)return;
@@ -769,6 +814,7 @@ struct App: Cruise {
     }
     void popup(){
         if(!menu)return;
+        if(menu==7){readingCard();return;}
         if(menu==5){editor(world,s.view);return;}
         float x=menu==1?325:menu==2?568:W-314;
         float y=54;
@@ -792,14 +838,14 @@ struct App: Cruise {
                 L"Z / X   Previous / next five dimensions in this space",
                 L"Y   Create perspective      U   Artwork only     0   Turn around",
                 L"9   Follow connection     F2   Sketch     F3   Text    F6   AI library",
-                L"F4   Axis cruise     Shift   Reverse     Z / X   Change bank",
-                L"F1 or V   Help      Esc   Close menu or cancel travel"};
+                L"F4   Cruise   Shift   Reverse   Z / X   Banks   F7   Latest book",
+                L"F8   Reading cards     F1   Help      Esc   Close or cancel"};
             for(auto t:lines){y+=26;label(t,{x+25,y+32,x+465,y+60},14,dim);}
             button({x+24,y+64,x+456,y+100},L"Return to the network",Close,true);
             return;
         }
         int count=rowCount();
-        float w=menu==4?294.f:165.f;
+        float w=menu==4?294.f:245.f;
         int limit=min(count,int((H-y-50)/38));
         int first=max(0,rowIndex-limit+1);
         box({x-5,y-5,x+w+5,y+limit*38.f+5},0x060e19,9);
@@ -954,7 +1000,8 @@ LRESULT CALLBACK windowProc(HWND h,UINT msg,WPARAM wp,LPARAM lp)try{
 }catch(...){PostQuitMessage(2);return 0;}
 
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
-    bool render=S(args)==L"--render-test";
+    bool verifyBook=S(args)==L"--check-library";
+    bool render=verifyBook||S(args)==L"--render-test";
     bool testing=render||S(args)==L"--test"||S(args)==L"--test-analysis";
     try{
         winrt::init_apartment(winrt::apartment_type::single_threaded);
@@ -1093,7 +1140,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
             app.personal=dir/L"observers.jsonl";
-            if(!render){
+            if(!render||verifyBook){
                 app.loadObservers(app.world,app.personal);
                 app.file=dir/L"views.txt";app.bookmarks(false);
             }
@@ -1111,6 +1158,27 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         app.init(app.hwnd);
         app.art.load(app.device.Get(),filesystem::path(path).parent_path()/L"art",app.world);
         if(!app.personal.empty())app.art.loadPhoto(app.device.Get(),app.personal.parent_path()/L"original.jpg");
+        if(verifyBook){
+            check(app.latest.point>=0);
+            app.verifyPixels=true;
+            app.key(VK_F7);
+            check(app.s.focus==app.latest.point&&app.s.view==app.latest.view&&app.cruising);
+            app.draw();
+            app.key(VK_F8);check(app.menu==7);
+            for(auto& r:app.world.readings){
+                check(!r.body.empty());app.draw();app.key(VK_RIGHT);
+            }
+            app.key(VK_F8);check(!app.menu);
+            for(auto& [name,source]:app.world.aiViews){
+                app.s.view=analysis::observer(app.world,name);
+                app.draw();
+            }
+            for(auto& [name,source]:app.world.aiAxes){
+                app.enter(app.world.id(name));
+                app.draw();
+            }
+            return 0;
+        }
         if(render){
             app.renderTests();
             ifstream example(filesystem::path(path).parent_path()/L"sketch.txt");
@@ -1127,6 +1195,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         ShowWindow(app.hwnd,SW_SHOW);app.fullscreen();
         if(S(args)==L"--sketch")app.key(VK_F2);
         if(S(args)==L"--library")app.key(VK_F6);
+        if(S(args)==L"--latest")app.openReading(app.latest);
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}

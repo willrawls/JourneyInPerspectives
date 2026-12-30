@@ -54,6 +54,25 @@ class Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             ai.validate(GRAPH,CATALOG,{"axes":[{"name":"Lost"}]},parts)
 
+    def test_model_and_resume(self):
+        self.assertEqual(ai.options(ai.MODEL,"low"),{"model":"gpt-6.3-astra","reasoning":{"effort":"low"}})
+        self.assertEqual(ai.options("gpt-4.1-mini","auto"),{"model":"gpt-4.1-mini"})
+        with self.assertRaises(ValueError):
+            ai.options("invalid model","low")
+        calls=[]
+        def ask(key,task,data,shape):
+            if "notes" in shape:
+                calls.append(data["text"])
+                return {"notes":[{"idea":"test","quote":data["text"]}]}
+            return copy.deepcopy(GRAPH)
+        with tempfile.TemporaryDirectory() as tmp:
+            parts={"1.1":"A mark remains","2.1":"The hand holds"}
+            for fresh in (False,False,True):
+                ai.analyze("",parts,CATALOG,{},lambda _:None,ask,cache=Path(tmp),fresh=fresh)
+            self.assertEqual(len(calls),4)
+            ai.analyze("",parts,CATALOG,{},lambda _:None,ask,cache=Path(tmp),effort="medium")
+            self.assertEqual(len(calls),6)
+
     def test_library(self):
         ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
         with tempfile.TemporaryDirectory() as tmp:
@@ -62,8 +81,19 @@ class Tests(unittest.TestCase):
             root=ui["tk"].Tk()
             root.withdraw()
             library=ui["Library"](root,session)
+            library.model.set("gpt-4.1-mini")
+            library.effort.set("auto")
+            library.configure_model()
+            self.assertEqual(ai.read(library.settings)["model"],"gpt-4.1-mini")
             ai.collect(library.library,"Example",[Path(__file__).with_name("sketch.txt")])
             library.refresh("Example")
+            import json
+            journal=Path(tmp)/"observers.jsonl"
+            journal.write_text(json.dumps(dict(collection="Example",analysis=GRAPH))+"\n",encoding="utf-8")
+            library.refresh("Example")
+            self.assertEqual(library.passes.get(),"Pass 1")
+            library.inspect()
+            self.assertIn("A mark remains",library.text.get("1.0","end"))
             library.draft=GRAPH
             library.commit()
             self.assertEqual(ai.read(session.with_suffix(".result"))["analysis"],GRAPH)
