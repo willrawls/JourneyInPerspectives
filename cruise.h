@@ -43,7 +43,7 @@ struct Cruise:Perspectives {
         label(L"AXIS CRUISE   /   F4 EXIT",{l,66,b,90},13,sky,true);
         label(L"Z   ‹    "+to_wstring(bankStart+1)+L" – "+to_wstring(nextBank(world.count()))+
               L"  of  "+to_wstring(world.count())+L"    ›   X",{l,90,b,114},14,white,true);
-        label(world.title(selected)+L"   /   "+world.obs[state.view].name,{l,115,b,137},12,gold,true);
+        label(world.title(selected)+L"   /   "+world.observerTitle(state.view),{l,115,b,137},12,gold,true);
         label(L"AXIS",{l,139,b-94,159},10,dim,true);
         label(L"VALUE",{b-90,139,b-39,159},10,dim,true,true);
         label(L"VIEW",{b-38,139,b,159},10,dim,true,true);
@@ -122,7 +122,7 @@ struct Cruise:Perspectives {
         int ncols=min(columns(),(count-start+rows()-1)/rows());
         int nrows=columnStride(count);
         float w=(W-48)/ncols,h=min(28.f,(H-132)/nrows);
-        label(to_wstring(count)+L" axes     /     "+world.title(selected)+L" through "+world.obs[state.view].name,
+        label(to_wstring(count)+L" axes     /     "+world.title(selected)+L" through "+world.observerTitle(state.view),
               {30,11,W-30,50},21,white,true);
         label(L"Signed projection values     ·     Gold marks source dimensions     ·     Off means the space is hidden",
               {30,49,W-30,76},13,dim);

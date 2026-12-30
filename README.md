@@ -1,6 +1,10 @@
 # Journey in Perspectives
 
-Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick William, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
+Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick your own perspective, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
+
+## Your name
+
+On first launch, type your name and press Enter, or keep **You**. Change it later with **Ctrl+N** or **Your name** in the observer menu. The starting point and default perspective share this display name. It stays in `%LOCALAPPDATA%\JourneyInPerspectives\explorer.txt` for this Windows account. The network uses a stable identifier, so changing the display name preserves bookmarks and links. Source text and quotations keep their original wording.
 
 ## Interpret a book with F6
 
@@ -48,7 +52,7 @@ Mint points are words or two-word phrases extracted locally when you analyze a s
 
 ## Inside a point
 
-The application starts full screen on the map. Press **M** to stand inside William, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
+The application starts full screen on the map. Press **M** to stand inside your starting point, or select a neighbor and press Enter. Look around with **I J K L** or right-drag. A full turn returns to the same scene. Look straight up or down to see the poles. The dots, ribbons and linked points share a spherical environment. Edge arrows show where to turn. Left and Right aim the primary view at successive neighbors. Compare keeps the second observer on the same heading.
 
 Press **N** to hide the current point's interpretation, **H** to hide the control panels, and **G** or **F11** to switch between full screen and a window. **M** returns to the map without changing your current point. **1–4** select a space and **Z / X** step through its five pages of five labeled axes. All enabled dimensions contribute, with extra weight on the current page.
 
@@ -56,7 +60,7 @@ Press **N** to hide the current point's interpretation, **H** to hide the contro
 
 Each node has an original image. The renderer wraps it across the forward hemisphere, blends an observer-specific neighbor into the rear hemisphere and shades the poles. This is a spherical projection of illustrations with a 3D network over it. The ten observer profiles share the paintings and differ in color, framing, direction, dimensional weighting and subject links.
 
-Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside William, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
+Press **M**, then **C**. Choose Atlas with **O** and Echo with **P**. Inside your starting point, Atlas favors Drawing and Echo favors Memory. **0** turns halfway around to show the linked painting. **9** follows the primary observer’s featured connection. You can also click either card’s link. **U** hides the network overlay inside nodes, and **H** hides the panels.
 
 ## Add a perspective
 
@@ -119,9 +123,9 @@ Press **V** for the shortcut guide on laptops. Select a point with Left or Right
 
 ## First journey
 
-1. Begin at William. Click Drawing to inspect it and click again to enter.
-2. Follow AI → Mirror → William. Backspace retraces your visits, even around a cycle.
-3. From William follow Memory → Echo → World. Choose Atlas in the top menu, enable Compare and select Echo on the right. Press Space. Both panels share one clock, camera and point of focus.
+1. Begin at your own point. Click Drawing to inspect it and click again to enter.
+2. Follow AI → Mirror → your starting point. Backspace retraces your visits, even around a cycle.
+3. From your starting point follow Memory → Echo → World. Choose Atlas in the top menu, enable Compare and select Echo on the right. Press Space. Both panels share one clock, camera and point of focus.
 4. Drag Physical all the way left. Its points and 25 coordinates disappear from the projection. If the focus disappears the view moves to a visible neighbor or another visible point. At least one space stays active.
 5. Click Informational. Rotate the view and watch Association, Abstraction, Relevance and Certainty change direction on the compass. Home restores the starting view.
 

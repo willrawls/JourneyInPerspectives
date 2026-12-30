@@ -9,7 +9,7 @@ struct Perspectives:Panorama {
     vector<int> topics;
     int cursor=0;
     bool uniqueName(const World& w,const S& name)const{
-        return name.find_first_not_of(L" ")!=S::npos&&none_of(w.obs.begin(),w.obs.end(),
+        return name!=L"William"&&name.find_first_not_of(L" ")!=S::npos&&none_of(w.obs.begin(),w.obs.end(),
             [&](auto& o){return _wcsicmp(name.c_str(),o.name.c_str())==0;});
     }
     void loadObservers(World& w,const filesystem::path& path){
@@ -35,7 +35,7 @@ struct Perspectives:Panorama {
                     w=move(next);continue;
                 }
                 S parent=j.GetNamedString(L"base").c_str(),name=j.GetNamedString(L"name").c_str();
-                auto it=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==parent;});
+                auto it=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==World::keyName(parent);});
                 if(it==w.obs.end()||!uniqueName(w,name))continue;
                 vector<int> ids;
                 for(auto v:j.GetNamedArray(L"subjects"))ids.push_back(w.id(v.GetString().c_str()));
@@ -71,7 +71,7 @@ struct Perspectives:Panorama {
         box({x,y,x+524,y+492},card,12);outline({x,y,x+524,y+492},edge,12);
         auto row=[&](float top,float height=30){return R{x+24,y+top,x+500,y+top+height};};
         label(L"New perspective",row(16,40),23,white,true);
-        label(L"Inherit from "+w.obs[base].name+L" and emphasize the subjects below.",row(56),14,dim);
+        label(L"Inherit from "+w.observerTitle(base)+L" and emphasize the subjects below.",row(56),14,dim);
         box(row(96,40),0x060e19,6);outline(row(96,40),sky,6);
         label(draft.empty()?L"   Type a name":L"   "+draft+L"│",row(96,40),16,draft.empty()?dim:white);
         label(L"↑ ↓   Browse all points       Tab   Add or remove a subject",row(147),14,sky);
@@ -84,7 +84,7 @@ struct Perspectives:Panorama {
             label((on?L"   ✓   ":L"   ·    ")+w.title(i),r,15,on?gold:white,!j);
         }
         S list=L"Linked subjects   ";
-        for(int id:topics){if(list.size()>100){list+=L"…";break;}list+=w.nodes[id].name+L"   ";}
+        for(int id:topics){if(list.size()>100){list+=L"…";break;}list+=w.title(id)+L"   ";}
         label(list,row(355,58),14,gold,false,false,true);
         label(message,row(411),14,0xff987f);
         label(L"Enter   Save and switch       Esc   Cancel",row(447),15,white,true);

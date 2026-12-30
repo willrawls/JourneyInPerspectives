@@ -95,7 +95,15 @@ struct World {
     };
     map<int,Term> terms;
     map<pair<S,S>,int> termIds;
-    S title(int i)const{return terms.contains(i)?terms.at(i).word:nodes[i].name;}
+    // Display names stay local. Existing journals and bookmarks can still
+    // reference the original explorer key, independent of the current name.
+    S explorer=L"You";
+    static S keyName(const S& name){return name==L"William"?L"You":name;}
+    S title(int i)const{
+        if(nodes[i].name==L"You")return explorer;
+        return terms.contains(i)?terms.at(i).word:nodes[i].name;
+    }
+    S observerTitle(int i)const{return obs[i].name==L"You"?explorer:obs[i].name;}
     int dimension(int i)const{
         auto it=aiAxes.find(nodes[i].name);
         return it==aiAxes.end()?-1:it->second.second;
@@ -107,7 +115,7 @@ struct World {
         readings.push_back(move(reading));
     }
     map<S,vector<pair<int,int>>> aiEdges;
-    int id(const S& name)const{return ids.at(name);}
+    int id(const S& name)const{return ids.at(keyName(name));}
     void load(const filesystem::path& file){
         ifstream f(file,ios::binary);
         string s((istreambuf_iterator<char>(f)),{});
@@ -145,7 +153,7 @@ struct World {
             obs.push_back(o);
         }
         check(obs.size()>=2);
-        id(L"William");
+        id(L"You");
     }
     // Start from an existing observer, then emphasize the chosen subject matter.
     void addObserver(S name,int parent,vector<int> subjects){
@@ -384,7 +392,7 @@ struct State {
 };
 void testWorld(World world){
     State s;
-    s.focus=world.id(L"William");
+    s.focus=world.id(L"You");
     set<int> reached;
     vector<int> todo{s.focus};
     while(!todo.empty()){

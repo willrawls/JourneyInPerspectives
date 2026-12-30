@@ -9,7 +9,7 @@
 #include <functional>
 #include <sstream>
 
-enum Action {AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {RenameExplorer,SaveExplorer,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Cruise {
@@ -49,7 +49,7 @@ struct App: Cruise {
     const Node& node(int i) const{return world.nodes[i];}
     void reset(){
         cruising=false;lastAxis=-1;bankStart=0;
-        flight={};s=State{};s.focus=world.id(L"William");s.second=min(2,int(world.obs.size())-1);
+        flight={};s=State{};s.focus=world.id(L"You");s.second=min(2,int(world.obs.size())-1);
         selected=s.focus;history.clear();menu=0;playing=false;arrival=1;
     }
     void bookmarks(bool save){
@@ -79,7 +79,7 @@ struct App: Cruise {
                     if(k>=0&&k<world.count())m.pivots[k]=angle;
                     if(k==-1&&angle>=0&&angle<world.count())m.attention=int(angle);
                 }
-                auto it=world.ids.find(winrt::to_hstring(name).c_str());
+                auto it=world.ids.find(World::keyName(winrt::to_hstring(name).c_str()));
                 if(it==world.ids.end()||m.view<0||m.second<0||max(m.view,m.second)>=int(world.obs.size())||
                    m.frame<0||m.frame>3||m.weight[m.frame]<=0||m.zoom<=0)continue;
                 m.focus=it->second;
@@ -143,6 +143,8 @@ struct App: Cruise {
         int i=h.index,old=menu;menu=0;
         if(h.action==Weight||h.action==Restore)flight={};
         switch(h.action){
+        case RenameExplorer:beginName();break;
+        case SaveExplorer:menu=9;saveName(personal.parent_path()/L"explorer.txt");break;
         case AxisHit:
             if(twice&&i>=100&&world.ids.contains(world.dimensions[i]))enter(world.id(world.dimensions[i]));
             chooseAxis(i);break;
@@ -194,11 +196,54 @@ struct App: Cruise {
         menu=menu==which?0:which;
         rowIndex=menu==1?s.view:menu==2?s.second:0;
     }
+    bool readName(const filesystem::path& path){
+        ifstream in(path,ios::binary);
+        string line;
+        if(!getline(in,line)||line.size()>128)return false;
+        try{
+            S name=sources::trim(winrt::to_hstring(line).c_str());
+            if(name.empty()||name.size()>24)return false;
+            world.explorer=name;
+            return true;
+        }catch(const winrt::hresult_error&){return false;}
+    }
+    void beginName(){
+        menu=9;draft.clear();message.clear();dirty=true;
+    }
+    void saveName(const filesystem::path& path){
+        S name=sources::trim(draft);
+        if(name.empty())name=world.explorer;
+        if(path.empty()||personal.empty()){message=L"Local profile storage is unavailable.";return;}
+        auto temp=path;temp+=L".tmp";
+        ofstream out(temp,ios::binary);
+        out<<winrt::to_string(name);out.close();
+        if(!out||!MoveFileEx(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING)){
+            message=L"Could not save your name. Esc to return.";return;
+        }
+        world.explorer=name;menu=0;dirty=true;
+    }
+    void nameDialog(){
+        float x=(W-500)/2,y=(H-286)/2;
+        box({0,0,W,H},0x020509,0,.78f);
+        box({x,y,x+500,y+286},card,14);outline({x,y,x+500,y+286},edge,14);
+        auto row=[&](float top,float height){return R{x+26,y+top,x+474,y+top+height};};
+        label(L"What should we call you?",row(16,42),23,white,true);
+        label(L"Your starting point and perspective will share this name.",row(60,30),14,dim);
+        box(row(99,44),0x060e19,6);outline(row(99,44),sky,6);
+        label(L"    "+(draft.empty()?world.explorer:draft+L"│"),row(99,44),17,draft.empty()?dim:white);
+        label(message.empty()?L"Saved on this Windows account. Change it with Ctrl+N.":message,
+              row(153,32),14,message.empty()?dim:gold);
+        button({x+26,y+210,x+205,y+252},L"Cancel    Esc",Close);
+        button({x+218,y+210,x+474,y+252},draft.empty()?L"Keep current name    Enter":L"Save name    Enter",SaveExplorer,true);
+    }
     void beginObserver(){
         menu=5;draft.clear();message.clear();cursor=selected;topics={cursor};
     }
     void character(wchar_t c){
-        if(menu==5){
+        if(menu==9){
+            if(c>=32&&c!=127&&draft.size()<24)draft.push_back(c);
+            dirty=true;
+        }else if(menu==5){
             if(c>=32&&draft.size()<20)draft.push_back(c);
             dirty=true;
         }else if(!menu&&(c=='y'||c=='Y')){beginObserver();dirty=true;}
@@ -229,8 +274,8 @@ struct App: Cruise {
             World next=world;
             int first=sources::apply(next,j);
             int count=int(next.nodes.size())-first;
-            S prompt=L"Add "+to_wstring(count)+L" points, dimensions and perspectives each?\n\nLinked to "+node(s.focus).name+
-                L" through "+world.obs[s.view].name+L". A copy of the text will be saved on this computer.";
+            S prompt=L"Add "+to_wstring(count)+L" points, dimensions and perspectives each?\n\nLinked to "+world.title(s.focus)+
+                L" through "+world.observerTitle(s.view)+L". A copy of the text will be saved on this computer.";
             if(MessageBox(hwnd,prompt.c_str(),L"Add source",MB_OKCANCEL)!=IDOK)return;
             auto folder=personal.parent_path()/L"PerspectiveSources"/path.stem()/L"Originals";
             filesystem::create_directories(folder);
@@ -318,6 +363,13 @@ struct App: Cruise {
     }
     void key(WPARAM k,bool repeat=false){
         dirty=true;
+        if(menu==9){
+            if(k==VK_ESCAPE)menu=0;
+            else if(k==VK_BACK&&!draft.empty())draft.pop_back();
+            else if(k==VK_RETURN&&!repeat)saveName(personal.parent_path()/L"explorer.txt");
+            return;
+        }
+        if(k=='N'&&GetKeyState(VK_CONTROL)<0&&menu!=5){if(!repeat)beginName();return;}
         if(k==VK_F9&&menu!=5){
             if(!repeat){
                 menu=menu==8?0:8;
@@ -692,7 +744,7 @@ struct App: Cruise {
             rt->PopLayer();
             lens(destination,radius,tint,1-ramp((depth-.78f)*5));
             if(!clean){
-                S msg=node(flight.target).name+L"    ·    Scroll in to enter   /   out to return";
+                S msg=world.title(flight.target)+L"    ·    Scroll in to enter   /   out to return";
                 R boxR{center.x-min(174.f,w*.49f),r.bottom-44,center.x+min(174.f,w*.49f),r.bottom-12};
                 box(boxR,0x081222,12,.92f);label(msg,boxR,12,tint,true,true);
             }
@@ -701,7 +753,7 @@ struct App: Cruise {
             if(cruising&&!s.inside)axisWheel(world,s,selected,view,r);
             else if(!s.inside)compass(r);
         }
-        label(world.obs[view].name+L"   /   "+(s.axis(world)>=0?world.dimensions[s.axis(world)]:S(groups[s.frame])),{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
+        label(world.observerTitle(view)+L"   /   "+(s.axis(world)>=0?world.dimensions[s.axis(world)]:S(groups[s.frame])),{r.left+18,r.top+7,r.right-10,r.top+36},15,white,true);
         rt->PopAxisAlignedClip();
     }
     void roomAxes(R r,int view,vector<R>& used){
@@ -816,7 +868,7 @@ struct App: Cruise {
             button({area.right-73,top+9,area.right-10,top+34},L"Hide N",Detail);
             label(focus.inside,{left+16,top+43,area.right-14,area.bottom-(related!=s.focus?37.f:5.f)},14,white,false,false,true);
             if(related!=s.focus)button({cardRect.left+12,cardRect.bottom-36,cardRect.right-12,cardRect.bottom-7},
-                world.obs[view].name+L"   →   "+world.title(related),Follow,true,related);
+                world.observerTitle(view)+L"   →   "+world.title(related),Follow,true,related);
         }
         if(points.empty())label(L"No visible links. Raise another space.",r,15,gold,true,true);
     }
@@ -909,9 +961,9 @@ struct App: Cruise {
         auto row=[&](float y,float height=24){return R{l,y,b,y+height};};
         if(cruising){instruments(world,s,selected,l,b);return;}
         label(selected==s.focus?L"CURRENT POINT":L"SELECTED POINT",row(74),11,dim,true);
-        label(n.name,row(99,34),24,colors[n.group],true);
+        label(world.title(selected),row(99,34),24,colors[n.group],true);
         label(n.note,row(142,65),13,white,false,false,true);
-        button(row(210,33),selected==s.focus?L"Recenter camera":L"Enter "+n.name+L"    →",Enter,true);
+        button(row(210,33),selected==s.focus?L"Recenter camera":L"Enter "+world.title(selected)+L"    →",Enter,true);
         label(L"SPACE INFLUENCE",row(255),11,dim,true);
         for(int g=0;g<4;g++){
             float y=284+g*49.f;
@@ -940,6 +992,7 @@ struct App: Cruise {
     }
     void popup(){
         if(!menu)return;
+        if(menu==9){nameDialog();return;}
         if(menu==8){directory(world,s,selected);return;}
         if(menu==7){readingCard();return;}
         if(menu==5){editor(world,s.view);return;}
@@ -973,17 +1026,20 @@ struct App: Cruise {
         }
         int count=rowCount();
         float w=menu==4?294.f:245.f;
-        int limit=min(count,int((H-y-50)/38));
+        int limit=min(count,int((H-y-88)/38));
         int first=max(0,rowIndex-limit+1);
         box({x-5,y-5,x+w+5,y+limit*38.f+5},0x060e19,9);
         for(int i=first;i<first+limit;i++,y+=38){
             R r{x,y,x+w,y+35};
-            if(menu==4)button(r,i?node(marks[i-1].focus).name+L"   /   "+world.obs[marks[i-1].view].name+
+            if(menu==4)button(r,i?world.title(marks[i-1].focus)+L"   /   "+world.observerTitle(marks[i-1].view)+
                 L"   ·   "+to_wstring(lround(marks[i-1].time*100))+L"%":L"+   Save current view",Restore,!i,i-1);
-            else button(r,world.obs[i].name,Choose,i==(menu==1?s.view:s.second),i);
+            else button(r,world.observerTitle(i),Choose,i==(menu==1?s.view:s.second),i);
             if(i==rowIndex)outline(r,gold,6);
         }
-        if(menu!=4)button({x,y,x+w,y+35},L"+  Perspective   Y",Create);
+        if(menu!=4){
+            button({x,y,x+w,y+35},L"+  Perspective   Y",Create);
+            button({x,y+38,x+w,y+73},L"Your name    Ctrl+N",RenameExplorer);
+        }
     }
     // Sample the composited back buffer before presentation, including D2D overlays.
     unsigned long long signature(){
@@ -1014,7 +1070,7 @@ struct App: Cruise {
     bool verifyPixels=false;
     unsigned long long sample=0;
     void renderTests(){
-        verifyPixels=true;artOnly=true;clean=true;
+        verifyPixels=true;beginName();draw();key(VK_ESCAPE);artOnly=true;clean=true;
         set<unsigned long long> images;
         for(int i=0;i<int(world.nodes.size());i++){
             s.arrive(i);selected=i;draw();
@@ -1053,9 +1109,9 @@ struct App: Cruise {
             ring({27,30},12,gold);ring({32,30},8,sky);dot({26,30},3,white);
             label(L"Journey in Perspectives",{52,0,256,59},17,white,true);
             button({253,13,315,47},L"Home",Start);
-            button({325,13,458,47},world.obs[s.view].name+L"    ▾",ObserverA);
+            button({325,13,458,47},world.observerTitle(s.view)+L"    ▾",ObserverA);
             button({468,13,558,47},L"Compare",Compare,s.compare);
-            if(s.compare)button({568,13,696,47},world.obs[s.second].name+L"    ▾",ObserverB);
+            if(s.compare)button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
             button({W-249,13,W-142,47},L"Bookmarks",Save,menu==4);
             button({W-134,13,W-84,47},L"Hide",Hide);
             button({W-76,13,W-16,47},L"Help",Help);
@@ -1064,8 +1120,8 @@ struct App: Cruise {
             button({15,t+9,80,t+39},L"‹  Back",Previous);
             S path;
             for(size_t i=history.size()>3?history.size()-3:0;i<history.size();i++)
-                path+=node(history[i].focus).name+L"   /   ";
-            label(path+node(s.focus).name,{92,t+9,x-311,t+39},13,white,true);
+                path+=world.title(history[i].focus)+L"   /   ";
+            label(path+world.title(s.focus),{92,t+9,x-311,t+39},13,white,true);
             button({x-304,t+9,x-245,t+39},s.inside?L"Map M":L"In M",MapView);
             button({x-239,t+9,x-175,t+39},L"Text N",Detail,s.inside&&detail);
             button({x-169,t+9,x-109,t+39},full?L"Win G":L"Full G",Full);
@@ -1174,6 +1230,15 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             }
             auto temp=filesystem::temp_directory_path()/(L"Journey-test-"+to_wstring(GetCurrentProcessId())+L".jsonl");
             check(!filesystem::exists(temp));
+            app.personal=temp;
+            app.beginName();app.character(L'M');app.character(L'a');app.character(L'y');app.character(L'a');
+            app.saveName(temp);
+            check(app.world.title(app.s.focus)==L"Maya"&&app.world.observerTitle(0)==L"Maya");
+            check(app.world.id(L"William")==app.s.focus&&analysis::observer(app.world,L"William")==0);
+            check(S(analysis::catalog(app.world).Stringify().c_str()).find(L"Maya")==S::npos);
+            app.world.explorer=L"You";check(app.readName(temp)&&app.world.explorer==L"Maya");
+            app.beginName();app.character(L'J');app.key(VK_ESCAPE);check(app.world.explorer==L"Maya");
+            filesystem::remove(temp);app.personal.clear();app.world.explorer=L"You";
             World custom=app.world;
             app.draft=L"Test observer";app.topics={app.world.id(L"Signal")};
             check(app.createObserver(custom,0,temp));
@@ -1272,14 +1337,16 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.previous();check(app.s.focus==root);
             app.enter(app.world.id(L"Drawing"));app.enter(app.world.id(L"AI"));app.previous();
             check(app.s.focus==app.world.id(L"Drawing"));app.previous();
-            check(app.s.focus==app.world.id(L"William"));
+            check(app.s.focus==app.world.id(L"You"));
             return 0;
         }
+        bool askName=false;
         PWSTR local=nullptr;
         if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&local))){
             auto dir=filesystem::path(local)/L"JourneyInPerspectives";
             CoTaskMemFree(local);error_code ec;filesystem::create_directories(dir,ec);
             app.personal=dir/L"observers.jsonl";
+            askName=!app.readName(dir/L"explorer.txt");
             if(!render||verifyBook){
                 app.loadObservers(app.world,app.personal);
                 app.file=dir/L"views.txt";app.bookmarks(false);
@@ -1353,6 +1420,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             app.openReading(app.latest);
             app.playing=S(args)==L"--latest --play"&&app.latest.point>=0;
         }
+        if(askName)app.beginName();
         app.draw();SetTimer(app.hwnd,1,16,nullptr);
         MSG msg{};
         while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}

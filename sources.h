@@ -15,6 +15,7 @@ inline S trim(const S& text){
 }
 inline JsonObject record(const S& text,const S& parent,const S& anchor){
     JsonObject j;
+    j.SetNamedValue(L"explorerKey",JsonValue::CreateStringValue(L"You"));
     j.SetNamedValue(L"source",JsonValue::CreateStringValue(text));
     j.SetNamedValue(L"base",JsonValue::CreateStringValue(parent));
     j.SetNamedValue(L"anchor",JsonValue::CreateStringValue(anchor));
@@ -24,7 +25,7 @@ inline JsonObject record(const S& text,const S& parent,const S& anchor){
 inline int apply(World& w,const JsonObject& j){
     int anchor=w.id(j.GetNamedString(L"anchor").c_str());
     S base=j.GetNamedString(L"base").c_str();
-    auto parent=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==base;});
+    auto parent=find_if(w.obs.begin(),w.obs.end(),[&](auto& o){return o.name==World::keyName(base);});
     check(parent!=w.obs.end());
     int view=int(parent-w.obs.begin()),first=int(w.nodes.size()),axis=w.count();
     wistringstream input(j.GetNamedString(L"source").c_str());
@@ -41,7 +42,7 @@ inline int apply(World& w,const JsonObject& j){
         S name=title;
         for(int n=2;;++n){
             auto same=[&](const S& a){return _wcsicmp(a.c_str(),name.c_str())==0;};
-            if(none_of(w.nodes.begin(),w.nodes.end(),[&](auto& a){return same(a.name);})&&
+            if(name!=L"William"&&none_of(w.nodes.begin(),w.nodes.end(),[&](auto& a){return same(a.name);})&&
                none_of(w.obs.begin(),w.obs.end(),[&](auto& a){return same(a.name);})&&
                none_of(w.dimensions.begin(),w.dimensions.end(),same))break;
             name=title.substr(0,15)+L" "+to_wstring(n);
@@ -62,7 +63,12 @@ inline int apply(World& w,const JsonObject& j){
             node.links.push_back(k);
             w.nodes[k].links.push_back(i);
         };
-        for(int k=0;k<total;k++)if(mentions(w.nodes[k].name))link(k);
+        for(int k=0;k<total;k++){
+            const auto& name=w.nodes[k].name;
+            if(name==L"You"){
+                if(mentions(j.HasKey(L"explorerKey")?L"You":L"William"))link(k);
+            }else if(mentions(name))link(k);
+        }
         link(anchor);
         int primary=node.links.front();
         for(int k:node.links)if(k<first){primary=k;break;}

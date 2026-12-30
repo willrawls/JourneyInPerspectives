@@ -4,7 +4,7 @@
 namespace analysis {
 using namespace winrt::Windows::Data::Json;
 inline int observer(const World& w,const S& name){
-    for(int i=0;i<int(w.obs.size());i++)if(w.obs[i].name==name)return i;
+    for(int i=0;i<int(w.obs.size());i++)if(w.obs[i].name==World::keyName(name))return i;
     return -1;
 }
 inline JsonObject catalog(const World& w){
