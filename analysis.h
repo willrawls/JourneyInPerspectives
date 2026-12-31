@@ -219,6 +219,13 @@ inline void test(World w){
     State s;s.arrive(first.point);s.attention=first.dimension;
     int imprint=w.id(L"Demo / imprint"),b=w.id(L"Demo / tension");
     check(w.terms.size()==2&&s.neighbors(w).front()==imprint);
+    auto strong=s.linkWidths(w,imprint,first.point,first.view);
+    auto weak=s.linkWidths(w,b,first.point,first.view);
+    check(strong.first>weak.first&&strong.second>weak.second);
+    auto widths=s.linkWidths(w,first.point,w.id(L"Grip"),first.view);
+    auto reverse=s.linkWidths(w,w.id(L"Grip"),first.point,first.view);
+    check(widths.first==reverse.second&&widths.second==reverse.first);
+    check(State::stroke(0)<State::stroke(.5f)&&State::stroke(.5f)<State::stroke(1));
     auto before=s.direction(w,imprint,0,0);
     s.pivots[first.dimension]=.75f;
     check((before-s.direction(w,imprint,0,0)).length()>.05f);

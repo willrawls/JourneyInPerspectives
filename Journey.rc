@@ -43,22 +43,26 @@ BEGIN
     PUSHBUTTON "Close",IDCANCEL,345,250,85,23
 END
 
-105 DIALOGEX 0, 0, 342, 211
+105 DIALOGEX 0, 0, 342, 355
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
 CAPTION "Node pictures"
 FONT 10, "Segoe UI"
 BEGIN
     AUTOCHECKBOX "Paint panoramas with OpenAI in the background",1103,12,9,315,16
-    LTEXT "Uses JIP_CHATGPT_TOKEN. Each new painting costs API credit. Short node names, including source terms, go to OpenAI. Similar terms reuse paintings.",-1,12,29,315,34
+    LTEXT "Uses JIP_CHATGPT_TOKEN. Each new painting costs API credit. Short node names, including source terms, go to OpenAI. Identical labels reuse paintings.",-1,12,29,315,34
     LTEXT "Requests per launch (1 to 500)",-1,12,68,173,16
     EDITTEXT 1104,198,65,49,17,ES_NUMBER | WS_TABSTOP
     LTEXT "",1105,12,88,317,22
     AUTOCHECKBOX "Use Bing previews instead (sends node labels to Bing)",1101,12,111,319,15
-    LTEXT "Leave both off to keep the local illustrations.",-1,12,129,317,14
+    LTEXT "Saved paintings remain available when generation is off.",-1,12,129,317,14
     LTEXT "Transparency (0 to 100%)",-1,12,152,173,16
     EDITTEXT 1102,198,149,49,17,ES_NUMBER | WS_TABSTOP
-    DEFPUSHBUTTON "Save",IDOK,195,180,62,21
-    PUSHBUTTON "Cancel",IDCANCEL,264,180,62,21
+    AUTOCHECKBOX "Pause queue",1106,252,66,85,15
+    LTEXT "Checking paintings...",1107,12,173,318,16
+    LISTBOX 1108,12,191,317,116,LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_TABSTOP | WS_BORDER
+    PUSHBUTTON "Regenerate selected...",1109,12,320,139,21
+    DEFPUSHBUTTON "Save",IDOK,195,320,62,21
+    PUSHBUTTON "Cancel",IDCANCEL,264,320,62,21
 END
 
 106 DIALOGEX 0, 0, 324, 135

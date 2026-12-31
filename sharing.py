@@ -227,6 +227,85 @@ def unique_keys(pairs):
     require(len(result)==len(pairs),"Duplicate field in Journey JSON.")
     return result
 
+def image_key(label):
+    # Fold ASCII case and whitespace exactly as Pictures::motif does.
+    return re.sub(r"[ \t\r\n\f\v]+", " ", label.strip(" \t\r\n\f\v")).translate(
+        str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"))
+
+
+def painting_name(label):
+    value = 14695981039346656037
+    encoded = image_key(label).encode("utf-16-le")
+    for pos in range(0, len(encoded), 2):
+        value = ((value ^ (encoded[pos] + 256 * encoded[pos + 1])) * 1099511628211) & 0xffffffffffffffff
+    return f"paint-{value}.jpg"
+
+
+def painting_labels(tables, network):
+    labels = {"human silhouette horizon", "neural network lights"}
+    for field in ("dimensions", "nodes"):
+        labels.update(image_key(name) for name in tables.get(field, []) if len(name)<=128)
+    for row in network:
+        labels.update(image_key(t["term"]) for t in row.get("terms", []))
+        labels.update(image_key(a["name"]) for a in row.get("analysis", {}).get("axes", []))
+    return labels - {""}
+
+
+def collect_paintings(home, tables, network, owners):
+    import base64
+    # Enumerate only the application's indexed filenames. Never walk Originals.
+    folders = [home/"Paintings"] if home.parent.name=="Imports" else []
+    if not folders:
+        root = home/"PerspectiveSources"
+        for owner in owners:
+            folder=root/owner
+            if not folder.is_symlink() and not folder.is_junction():
+                folders.append(folder/"Paintings")
+        folders.append(root/"Paintings")
+    images={}
+    total=0
+    labels=painting_labels(tables,network)
+    for folder in folders:
+        if not folder.is_dir() or folder.is_symlink() or folder.is_junction():
+            continue
+        for key in sorted(labels-images.keys()):
+            path=folder/painting_name(key)
+            if not path.is_file() or path.is_symlink():
+                continue
+            size=path.stat().st_size
+            require(0<size<=4*1024**2, "A cached painting exceeds the 4 MB image limit.")
+            total+=4*((size+2)//3)
+            require(total<LIMIT, "The paintings exceed the 256 MB package limit.")
+            images[key]=base64.b64encode(path.read_bytes()).decode("ascii")
+    return images
+
+
+def restore_paintings(folder, manifest, rows):
+    import base64
+    from io import BytesIO
+    from PIL import Image
+    images=manifest.get("paintings",{})
+    if not images:
+        return
+    allowed=painting_labels(manifest.get("names",{}),rows)
+    require(isinstance(images,dict) and len(images)<=12000 and images.keys()<=allowed,
+            "A painting is not associated with this graph.")
+    target=folder/"Paintings"
+    target.mkdir()
+    for label,encoded in images.items():
+        require(isinstance(encoded,str) and 0<len(encoded)<=5592408)
+        try:
+            raw=base64.b64decode(encoded,validate=True)
+            require(len(raw)<=4*1024**2 and raw.endswith(b"\xff\xd9"))
+            with Image.open(BytesIO(raw),formats=("JPEG",)) as im:
+                require(im.size==(1536,768) and im.mode=="RGB")
+                im.load()
+            with (target/painting_name(label)).open("xb") as out:
+                out.write(raw)
+        except (OSError,ValueError,Image.DecompressionBombError) as exc:
+            raise ValueError("The package contains an invalid panorama.") from exc
+
+
 def read_package(path):
     require(path.stat().st_size<=LIMIT)
     if is_zipfile(path):
@@ -274,6 +353,7 @@ def install(path,root,validator=validate,trial=False):
             marks=manifest["bookmarks"]
             require(len(marks)<=16 and len(marks)%2==0 and all(len(x)<32768 and not any(c in x for c in "\r\n") for x in marks))
             (folder/"views.txt").write_text("\n".join(marks)+"\n",encoding="utf-8")
+        restore_paintings(folder,manifest,rows)
         validator(folder)
         for item in manifest["reports"]:
             where=folder/"PDFs"
@@ -289,7 +369,7 @@ def install(path,root,validator=validate,trial=False):
         if trial or not ready:
             shutil.rmtree(folder)
 
-def publish(home,root,manual,recordings,reports,evidence=True,bookmarks=True,validator=validate,tables=None):
+def publish(home,root,manual,recordings,reports,evidence=True,bookmarks=True,validator=validate,tables=None,active=""):
     out=root/"Exports"
     out.mkdir(parents=True,exist_ok=True)
     dest=out/datetime.now().strftime("Journey %Y-%m-%d %H%M%S-%f.journey.json")
@@ -309,10 +389,14 @@ def publish(home,root,manual,recordings,reports,evidence=True,bookmarks=True,val
               bookmarks=names.bookmarks(marks.read_text(encoding="utf-8").splitlines()) if bookmarks and marks.exists() else [],
               network=network,names=names.tables,journeys=journeys)
     check_text(data)
+    owners=sorted(contents["collections"],key=lambda name:name!=active)
+    data["paintings"]=collect_paintings(home,names.tables,network,owners)
+    contents["paintingCount"]=len(data["paintings"])
     try:
         with tmp.open("x",encoding="utf-8",newline="\n") as f:
             json.dump(data,f,ensure_ascii=False,indent=2,allow_nan=False)
             f.write("\n")
+        require(tmp.stat().st_size<=LIMIT,"Package exceeds 256 MB. Select fewer recordings or reports.")
         install(tmp,root,validator,trial=True)
         tmp.rename(dest)
         return dest
@@ -378,7 +462,7 @@ def main(mode,session):
             row=row,column=column,sticky="ew",padx=4,pady=4)
     if mode=="export":
         label("Export a readable JSON copy",True)
-        label("All linked node sets, dimensions and perspectives travel together to keep replay IDs intact. Click recordings and reports below to include or remove them. Reports can contain names and quoted text.")
+        label("All linked node sets, dimensions, cached paintings and perspectives travel together to keep replay IDs intact. Click recordings and reports below to include or remove them. Reports can contain names and quoted text.")
         evidence=tk.BooleanVar(value=True)
         marks=tk.BooleanVar(value=False)
         ttk.Checkbutton(body,text="Include short supporting sentences from sources",variable=evidence).pack(anchor="w")
@@ -429,9 +513,9 @@ def main(mode,session):
             text.insert("end","\n".join(content))
             text.config(state="disabled")
         def export():
-            if not messagebox.askokcancel("Export package", f"Include the complete linked graph, {len(selected('.jip'))} recordings and {len(selected('.pdf'))} reports?\n\nReports keep their printed text, including any personal names and quotations. Review the text before sharing.",parent=win):
+            if not messagebox.askokcancel("Export package", f"Include the linked graph and its cached paintings, {len(selected('.jip'))} recordings and {len(selected('.pdf'))} reports?\n\nReports keep their printed text, including any personal names and quotations. Review the text before sharing.",parent=win):
                 return
-            dest=publish(home,root,manual,selected(".jip"),selected(".pdf"),evidence.get(),marks.get(),tables=info["names"])
+            dest=publish(home,root,manual,selected(".jip"),selected(".pdf"),evidence.get(),marks.get(),tables=info["names"],active=info.get("activeCollection",""))
             if messagebox.askyesno("Export saved",f"{dest}\n\nShow the package in Explorer?",parent=win):
                 os.startfile(dest.parent)
             win.destroy()

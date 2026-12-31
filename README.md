@@ -20,7 +20,7 @@ Press **F1** and click **PDF** beside **All controls**. Journey saves and opens 
 
 Setup skips the shortcut options when Journey already has a desktop shortcut. It skips the key page when a nonblank `JIP_CHATGPT_TOKEN` is available in the installer process, Windows user environment or machine environment. It leaves that key in place. Otherwise, leave the masked API key field blank to explore offline. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.7.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.8.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 
@@ -38,9 +38,9 @@ Your point and **The Intelligence** link both ways, even when source terms fill 
 
 ## Share a library
 
-**Export** or **Ctrl+E** creates an indented UTF-8 `.journey.json` file. Give this file to someone running the same version of Journey. The app does not upload it. The linked node sets, dimensions, weights, terms and perspectives travel together in creation order to keep replay IDs stable. Select individual journeys and reports, optionally include bookmarks and use **Review text** before exporting. **Clear** clears the recording and PDF selection. The network remains included.
+**Export** or **Ctrl+E** creates an indented UTF-8 `.journey.json` file. Give this file to someone running the same version of Journey. The app does not upload it. The linked node sets, dimensions, weights, terms and perspectives travel together in creation order to keep replay IDs stable. Select individual journeys and reports, optionally include bookmarks and use **Review text** before exporting. **Clear** clears the recording and PDF selection. The network and its cached panoramas remain included. Packages support up to 256 MB, including image data.
 
-Source files, raw text imports, the original photo, logs, credentials, settings and the explorer profile are excluded. A point may retain one short supporting sentence. Turn off supporting sentences to omit those excerpts. Names, interpretations, titles and text in chosen PDFs may still identify people. Report pages travel as printed text and positions. Import rebuilds the PDFs with local fonts so active PDF objects and embedded files never travel. Some decorative details may differ. Sharing requires Python 3.13+ with Tk. For PDFs install `pypdf` and `reportlab`.
+Source files, raw text imports, the original photo, logs, credentials, settings and the explorer profile are excluded. A point may retain one short supporting sentence. Turn off supporting sentences to omit those excerpts. Names, interpretations, titles and text in chosen PDFs may still identify people. Report pages travel as printed text and positions. Import rebuilds the PDFs with local fonts so active PDF objects and embedded files never travel. Some decorative details may differ. Sharing requires Python 3.13+ with Tk. Install Pillow for images and `pypdf` and `reportlab` for PDFs.
 
 **Import** or **Ctrl+O** lets you open a package or a previously installed copy. Validation checks the graph and replays before making a copy available. Each import opens as a separate library with its own bookmarks and journeys. **Show PDFs** opens its reports. No source book or API key is needed to explore and replay it.
 
@@ -59,6 +59,7 @@ Existing reports stay where they were saved. Previously used folders are searche
 
 Open `.journey.json` in any text editor. JSON is standard. The `JourneyInPerspectives/2` data structure is specific to this app. Import also accepts the older `.jipack` ZIP layout. Export writes JSON only.
 
+- `paintings` maps matching labels to base64 JPEGs. Each label appears once. Import validates the labels, format and 1536 by 768 dimensions before saving the files locally. Older packages without paintings still open.
 - `contents` is a reader’s index of collections, routes and reports. It is rebuilt on export. Edits to this summary do not change a recording.
 - `reports` contains pages of printed text with named layout fields. `bookmarks` holds saved viewpoints.
 - `network` lists applied readings and perspectives in creation order. `names` maps the original index order to readable names. Keep these in order to preserve replay compatibility.
@@ -127,13 +128,23 @@ Inside a point, labeled axes radiate from your position. Gold indicates source d
 
 **Ctrl+M** opens picture settings. Every interior has a local illustration. Visit Memory to see a bundled panorama offline. Both network modes start off. Choose **Paint panoramas** to generate an original visual metaphor with the OpenAI Image API. The app sends a short node label with a style prompt. The explorer node uses a generic silhouette. This background mode uses JIP_CHATGPT_TOKEN in the process environment or machine registry and can incur API charges each time the app runs. It does not prompt for a key per image. The limit starts at 12 requests per launch and can be set from 1 to 500. Save again to retry after a failure.
 
-One request runs at a time. The queue gives the approached node priority over the current node, selection and likely destinations ranked by the observer's live axis weights and term affinities. The active request finishes first. Panoramas use the full sphere, fade in and follow the camera and wave colors. Common word forms and selected synonyms share paintings. Generated JPEGs remain under NodePictures until cleared.
+One request runs at a time. The queue gives the approached node priority over the current node, selection and likely destinations ranked by the observer's live axis weights and term affinities. The active request finishes first. Panoramas use the full sphere, fade in and follow the camera and wave colors. The remaining queue covers every axis and active term in this collection, plus original points. The current axis can be viewed by clicking its label or pressing its pivot key. Select a different point to follow that point’s image. Local illustrations fill in until new artwork is ready.
+
+The bottom bar shows how many distinct labels have paintings. Open **Ctrl+M** to see the list. Check **Pause queue** and save to finish the current request and hold the rest. Clear the checkbox and save to resume. Select an entry and click **Regenerate selected** to request a paid replacement. The previous painting remains until the replacement succeeds. Generation stops at your request limit. Raising the limit or restarting allows more requests.
+
+Panoramas live in `PerspectiveSources/<collection>/Paintings`. Imported editions have their own Paintings folder. The shared NodePictures directory supplies missing copies across collections. ASCII case and repeated spaces are ignored. Memory, Memories and Remembering now have separate images. A replacement updates the current collection and shared copy. Other saved collections retain their own copies.
+
+### Reading line weights
+
+Thicker connections mean stronger associations. A term’s recorded axis affinity or word co-occurrence is used when available. For links without a numeric weight, Journey estimates strength from direct coordinates and overlap across the observer’s weighted dimensions. A line tapers toward the endpoint given less weight by the observer. Selection changes brightness. The lines are visual comparisons within this model.
+
+### Bing previews
 
 Turn on Bing Images to search after resting inside a node for 0.6 seconds. The default is off. Transparency starts at 10% (90% opacity before lighting). At 100%, searches stop. The picture follows the camera and takes its tint from the room's energy waves. The reverse side mirrors the front, with a soft fade near the poles.
 
 The helper sends short node labels, including source terms, to Bing. The explorer node uses a generic silhouette query. No AI key is required. The helper requests filtered wide previews from public Bing Images results. Matches and filtering are imperfect and page changes can interrupt lookup. Missing pictures leave the existing background in place. Check rights before reusing any picture.
 
-Up to 100 JPEG previews and their source links are cached under `%LOCALAPPDATA%\JourneyInPerspectives\NodePictures`. Close Journey and remove this folder to clear the cache. Pictures stay outside collection exports. The Windows installer includes Pillow. For a source build install Pillow in the Python environment used by pythonw.exe.
+Up to 100 JPEG previews and their source links are cached under `%LOCALAPPDATA%\JourneyInPerspectives\NodePictures`. Close Journey and remove this folder to clear the cache. Bing previews stay outside collection exports. The Windows installer includes Pillow. For a source build install Pillow in the Python environment used by pythonw.exe.
 
 Mint points are words or two-word phrases extracted locally when you analyze a source. The index uses sentence overlap with the existing interpretation, term frequency and distinctiveness to choose terms. The seven highest-ranked terms share the room with related graph points. Rankings reflect the active axis, current point, observer subjects and reading, and terms found in the same sentences. They are estimates, not measured probabilities. Enter a term and use **F8** for its passage, occurrence count and relative associations.
 

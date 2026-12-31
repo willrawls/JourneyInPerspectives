@@ -89,7 +89,7 @@ struct Cruise:Perspectives {
             C c=tintAxis(state,k);
             float radius=47+23*tanhf(7*values[k]);
             line(point(23),point(70),c,on?.14f:.035f);
-            line(point(47),point(radius),c,.95f,1.6f);
+            line(point(47),point(radius),c,.95f,State::stroke(state.axisWeight(world,selected,k,observer)));
             dot(point(radius),on?1.2f:.7f,c,on?.85f:.3f);
             if(find(top.begin(),top.end(),k)!=top.end())dot(point(74),k==lastAxis?3.f:1.8f,k==lastAxis?white:c);
         }

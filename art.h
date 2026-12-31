@@ -308,9 +308,9 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         if(state.inside&&memoryMural&&world.nodes[state.focus].name==L"Memory"&&!args.alpha){
             image=memoryMural.Get();args.alpha=.9f;args.panoramic=1;
         }
-        if(state.inside&&paintings.contains(state.focus)){
+        if(paintings.contains(state.focus)){
             auto& painting=paintings.at(state.focus);
-            image=painting.texture.Get();args.alpha=painting.opacity;args.panoramic=1;
+            image=painting.texture.Get();args.alpha=painting.opacity*(state.inside?1.f:.35f);args.panoramic=1;
         }
         if(args.field>0||args.alpha>0){
             // Stable phase per point. The four group strengths and the

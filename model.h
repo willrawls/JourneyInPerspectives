@@ -275,6 +275,43 @@ struct State {
         for(auto [k,a]:pivots)if(weight[World::group(k)])v=v.around(World::basis(k,page()),a);
         return v;
     }
+    // Weight is an association, never the selection highlight. An explicit
+    // term-to-axis score takes precedence over inferred shared dimensions.
+    float axisWeight(const World& w,int node,int axis,int observer)const{
+        float gain=w.obs[observer].gain[axis]*weight[World::group(axis)];
+        float value=fabsf(w.nodes[node].c[axis]-.5f)*2;
+        return clamp(value*gain,0.f,1.f);
+    }
+    static float stroke(float value){return .65f+4.35f*clamp(value,0.f,1.f);}
+    pair<float,float> linkWidths(const World& w,int a,int b,int observer)const{
+        int da=w.dimension(a),db=w.dimension(b);
+        auto gain=[&](int d){return d<0?1.f:clamp(w.obs[observer].gain[d]*weight[World::group(d)],0.f,1.f);};
+        auto affinity=[&](int term,int axis){
+            if(axis<0||!w.terms.contains(term))return -1.f;
+            auto& scores=w.terms.at(term).affinity;
+            return scores.contains(axis)?scores.at(axis):-1.f;
+        };
+        float strength=max(affinity(a,db),affinity(b,da));
+        if(strength<0&&w.terms.contains(a)&&w.terms.contains(b)){
+            auto& one=w.terms.at(a);auto& two=w.terms.at(b);
+            if(one.nearby.contains(two.word))strength=one.nearby.at(two.word);
+            if(two.nearby.contains(one.word))strength=max(strength,two.nearby.at(one.word));
+        }
+        if(strength<0){
+            // Explicit analysis links often all have the same stored coordinate.
+            // Use the overlap in their other observer-weighted signals too.
+            float shared=0,total=0;
+            for(int d=0;d<w.count();d++)if(d!=da&&d!=db){
+                float x=axisWeight(w,a,d,observer),y=axisWeight(w,b,d,observer);
+                shared+=min(x,y);total+=max(x,y);
+            }
+            strength=total>0?shared/total:0;
+            float direct=max(da<0?0.f:2*fabsf(w.nodes[b].c[da]-.5f),
+                             db<0?0.f:2*fabsf(w.nodes[a].c[db]-.5f));
+            if(direct>0)strength=(strength+direct)*.5f;
+        }
+        return {stroke(strength*gain(da<0?db:da)),stroke(strength*gain(db<0?da:db))};
+    }
     float relevance(const World& w,int id,int observer)const{
         const auto& o=w.obs[observer];
         auto& t=w.terms.at(id);

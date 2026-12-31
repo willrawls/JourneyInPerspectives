@@ -74,6 +74,7 @@ struct Panorama:Immersion {
         }
         vector<SkyPoint> points;
         auto nearby=s.neighbors(world,view);
+        set<pair<int,int>> drawn;
         for(int i:nearby){
             int slot=int(points.size());
             V ray=s.direction(world,i,view,s.time,slot);
@@ -96,14 +97,17 @@ struct Panorama:Immersion {
                 if(k==s.focus||!s.visible(world,k))continue;
                 auto& links=nearby;
                 if(find(links.begin(),links.end(),k)==links.end())continue;
-                V other=s.direction(world,k,view,s.time);
+                if(!drawn.insert(minmax(i,k)).second)continue;
+                auto [wa,wb]=s.linkWidths(world,i,k,view);
+                int otherSlot=int(find(nearby.begin(),nearby.end(),k)-nearby.begin());
+                V other=s.direction(world,k,view,s.time,otherSlot);
                 P last=p;
                 for(int j=1;j<=36;j++){
                     float f=j/36.f;
                     bool outside;
                     P q=project(ray*(1-f)+other*f+V{0,sinf(f*3.14159f)*.55f,0},outside);
                     if(outside)break;
-                    line(last,q,c,.5f,1.2f);last=q;
+                    line(last,q,c,.72f,wa+(wb-wa)*f);last=q;
                 }
             }
         }

@@ -90,13 +90,13 @@ struct Graphics {
         }
         rt->DrawText(text.c_str(),UINT32(text.size()),fmt.Get(),r,ink(c),D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
-    void thread(P a,P b,C c,float bend,float alpha,float width=1){
+    void thread(P a,P b,C c,float bend,float alpha,float width=1,float endWidth=-1){
         P last=a;
         for(int i=1;i<=24;i++){
             float t=i/24.f,offset=t*(1-t)*bend;
             P p=lerp2(a,b,t);
             p.x+=(a.y-b.y)*offset;p.y+=(b.x-a.x)*offset;
-            line(last,p,c,alpha,width);
+            line(last,p,c,alpha,endWidth<0?width:width+(endWidth-width)*t);
             last=p;
         }
     }

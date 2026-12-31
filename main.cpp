@@ -413,7 +413,7 @@ struct App: Connections {
         case SelectionPage:case ConfirmEntry:case RandomCount:case ChoiceMode:case ToggleChoice:break;
         case AxisHit:
             if(twice&&i>=100&&world.ids.contains(world.dimensions[i]))enter(world.id(world.dimensions[i]));
-            chooseAxis(i);break;
+            chooseAxis(i);pictures.preview=i;break;
         case NodeHit:
             if(twice&&i!=selected)break;
             if(twice||selected==i||clean)enter(i);
@@ -898,6 +898,7 @@ struct App: Connections {
             JsonArray observations;
             JsonObject sessionInfo,names;
             if(exporting){
+                sessionInfo.SetNamedValue(L"activeCollection",JsonValue::CreateStringValue(activeCollection));
                 ensureTours();
                 if(!activeCollection.empty())
                     sessionInfo.SetNamedValue(L"journeyFolder",JsonValue::CreateStringValue(recordingDir().filename().wstring()));
@@ -970,7 +971,7 @@ struct App: Connections {
     void checkLibrary(){
         if(menu==5||menu==9||browsing||journeys.replaying()||!libraryProcess||WaitForSingleObject(libraryProcess,0)!=WAIT_OBJECT_0)return;
         DWORD code=0;GetExitCodeProcess(libraryProcess,&code);
-        CloseHandle(libraryProcess);libraryProcess=nullptr;
+        CloseHandle(libraryProcess);libraryProcess=nullptr;pictures.revision=-1;
         error_code ec;filesystem::remove(session,ec);
         session.replace_extension(L".result");
         if(code){Panels::notify(hwnd,L"Could not open the source library. Check Python, Tk and library.pyw.",L"Journey",MB_ICONWARNING);return;}
@@ -1049,6 +1050,7 @@ struct App: Connections {
         dirty=true;
         if(!menu&&!ctrl&&k=='N'){if(!repeat)toggleCard();return;}
         if(!menu&&ctrl&&k=='M'){
+            pictures.configure(world,activeCollection,art);
             if(!repeat&&DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(105),hwnd,Pictures::dialog,
                                        reinterpret_cast<LPARAM>(&pictures))==IDOK)pictures.save(detail);
             return;
@@ -1175,7 +1177,7 @@ struct App: Connections {
             if(k==VK_END)axisCursor=world.count()-1;
             axisCursor=clamp(axisCursor,0,world.count()-1);
             if(k==VK_RETURN&&!repeat){
-                chooseAxis(axisCursor);
+                chooseAxis(axisCursor);pictures.preview=axisCursor;
             }
             return;
         }
@@ -1296,7 +1298,7 @@ struct App: Connections {
             for(int i=0;i<16;i++)if(k==WPARAM(keys[i])){
                 if(!repeat&&bankStart+i<nextBank(world.count())&&s.weight[World::group(bankStart+i)]){
                     if(!flight.active()&&s.attention!=bankStart+i)selected=s.focus;
-                    pivot(s,bankStart+i,shift?-.06f:.06f);
+                    pivot(s,bankStart+i,shift?-.06f:.06f);pictures.preview=bankStart+i;
                 }
                 return;
             }
@@ -1421,6 +1423,7 @@ struct App: Connections {
             if(second!=journeys.stamp/1000)dirty=true;
         }
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
+        pictures.configure(world,activeCollection,art);
         if(pictures.update(art,world,s,device,dt,flight.active()?flight.target:-1,selected))dirty=true;
         if(journeys.replaying()){
             if(!journeys.paused){
@@ -1598,6 +1601,7 @@ struct App: Connections {
         float w=r.right-r.left,h=r.bottom-r.top;
         struct Caption{R tag; S name; C c; bool current;};
         vector<Caption> captions;
+        vector<pair<int,P>> axisEnds;
         int placed=0;
         for(int k:axesHere){
             V v=s.orbit(World::basis(k,s.page())).rotate(-s.yaw,-s.pitch);
@@ -1629,7 +1633,21 @@ struct App: Connections {
             if(!found)continue;
             float length=extent*(.58f+.35f*d);
             P end{o.x+dx*length,o.y+dy*length};
-            line(o,end,c,current?.92f:.48f,current?2.4f:1.15f);
+            // Only join displayed axes when the analysis actually links them.
+            auto id=world.ids.find(world.dimensions[k]);
+            if(id!=world.ids.end()&&world.dimension(id->second)==k){
+                int here=id->second;
+                auto linked=[&](int a,int b){
+                    auto& links=world.nodes[a].links;
+                    return find(links.begin(),links.end(),b)!=links.end();
+                };
+                for(auto [other,tip]:axisEnds)if(linked(here,other)||linked(other,here)){
+                    auto [wa,wb]=s.linkWidths(world,other,here,view);
+                    thread(tip,end,sky,.08f,.54f,wa,wb);
+                }
+                axisEnds.emplace_back(here,end);
+            }
+            line(o,end,c,current?.92f:.55f,State::stroke(s.axisWeight(world,s.focus,k,view)));
             for(int j=1;j<=6;j++){
                 P p=lerp2(o,end,j/7.f);
                 line({p.x-dy*3,p.y+dx*3},{p.x+dy*3,p.y-dx*3},c,.7f);
@@ -1738,8 +1756,9 @@ struct App: Connections {
             auto p=loc(i,s.time);
             pts.emplace_back(i,p);
             C c=colors[node(i).group];
+            auto [wa,wb]=s.linkWidths(world,s.focus,i,view);
             for(int j=-2;j<=2;j++)
-                thread(origin,p,c,(i%2?1:-1)*(.24f+j*.041f),j? .13f:i==selected?.95f:.52f,j? .8f:1.4f);
+                thread(origin,p,c,(i%2?1:-1)*(.24f+j*.041f),j?.13f:i==selected?.95f:.62f,j?.7f:wa,j?.7f:wb);
             if(trails){
                 P prev=p;
                 for(int k=1;k<=16;k++){
@@ -1748,9 +1767,13 @@ struct App: Connections {
                 }
             }
         }
+        set<pair<int,int>> drawn;
         for(auto [i,p]:pts)if(i!=s.focus)
-            for(auto [j,q]:pts)if(j!=s.focus&&j!=i&&find(node(i).links.begin(),node(i).links.end(),j)!=node(i).links.end())
-                thread(p,q,colors[node(i).group],.24f,.21f);
+            for(auto [j,q]:pts)if(j!=s.focus&&j!=i&&find(node(i).links.begin(),node(i).links.end(),j)!=node(i).links.end()
+                                  &&drawn.insert(minmax(i,j)).second){
+                auto [wa,wb]=s.linkWidths(world,i,j,view);
+                thread(p,q,colors[node(i).group],.24f,.48f,wa,wb);
+            }
         vector<R> taken;
         if(!clean)taken.push_back({r.left,r.bottom-153,r.left+210,r.bottom});
         for(auto [i,p]:pts){
@@ -2155,8 +2178,15 @@ struct App: Connections {
             check(queue.lastTarget==memory&&art.paintings.contains(memory));
             queue.update(art,world,s,device,1,signal,s.focus);
             check(queue.lastTarget==signal&&queue.generating.valid());
+            auto axisState=s;
+            axisState.attention=0;
+            auto key=Pictures::motif(world.dimensions[0]);
+            queue.resident[key]=art.memoryMural;
+            queue.update(art,world,axisState,device,1,-1,s.focus);
+            check(art.paintings.contains(s.focus)&&queue.displayed.at(s.focus)==key);
+            draw();check(sample!=first);
             busy.set_value(0);
-            queue.paint=false;queue.update(art,world,s,device,1,-1,s.focus);
+            queue.transparency=100;queue.paint=false;queue.update(art,world,s,device,1,-1,s.focus);
             check(art.paintings.empty());
         }
         s.view=2;draw();check(first!=sample);
@@ -2234,7 +2264,14 @@ struct App: Connections {
             S path;
             for(size_t i=history.size()>3?history.size()-3:0;i<history.size();i++)
                 path+=world.title(history[i].state.focus)+L"   /   ";
-            label(path+world.title(s.focus),{left,t+9,x-311,t+39},13,white,true);
+            if(pictures.catalog.empty())label(path+world.title(s.focus),{left,t+9,x-311,t+39},13,white,true);
+            else{
+                label(path+world.title(s.focus),{left,t+4,x-311,t+24},13,white,true);
+                S mode=pictures.paused?L"Paused":pictures.blocked?L"Check settings":
+                    pictures.generating.valid()?L"Painting":pictures.used>=pictures.limit?L"Limit reached":
+                    pictures.paint?L"Queue on":L"Local";
+                label(pictures.progress()+L"   /   Ctrl+M   /   "+mode,{left,t+25,x-311,t+45},12,sky);
+            }
             button({x-304,t+9,x-245,t+39},s.inside?L"Map M":L"In M",MapView);
             button({x-239,t+9,x-175,t+39},L"Text N",Detail,s.inside&&detail);
             button({x-169,t+9,x-109,t+39},full?L"Win G":L"Full G",Full);
@@ -2360,7 +2397,25 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             saved.enabled=false;saved.paint=true;saved.limit=6;saved.save(false);
             savedPrefs.load(prefs,{},visible);
             check(savedPrefs.paint&&!savedPrefs.enabled&&savedPrefs.limit==6);
-            check(Pictures::motif(L"The Memories")==Pictures::motif(L"Memory"));
+            auto shared=prefs/L"shared",one=prefs/L"one",two=prefs/L"two";
+            auto bundled=filesystem::path(path).parent_path()/L"art"/L"memory.jpg";
+            map<S,S> labels={{L"memory",L"Memory"},{L"memories",L"Memories"}};
+            check(Pictures::scan(one,shared,bundled,labels)==set<S>{L"memory"});
+            check(Pictures::scan(two,shared,{},labels)==set<S>{L"memory"});
+            check(Pictures::mural(two,L"memory").filename()==L"paint-3348685368019988462.jpg");
+            check(Pictures::createPainting(L"memory",two,shared,{},saved.cancel,false)==5);
+            saved.catalog=labels;saved.ready={L"memory"};
+            check(saved.nextJob(app.world,app.s,{app.world.id(L"Memory")})==L"memories");
+            saved.force=L"memory";check(saved.nextJob(app.world,app.s,{})==L"memory");
+            saved.force.clear();saved.ready.insert(L"memories");
+            check(saved.nextJob(app.world,app.s,{}).empty());
+            for(auto dir:{one,two,shared}){
+                auto file=Pictures::mural(dir,L"memory");
+                check(filesystem::file_size(file)==filesystem::file_size(bundled));
+                filesystem::remove(file);filesystem::remove(dir);
+            }
+            check(Pictures::motif(L"Memories")!=Pictures::motif(L"Memory"));
+            check(Pictures::motif(L"  MeMory ")==Pictures::motif(L"Memory"));
             check(Pictures::motif(L"Fear")!=Pictures::motif(L"Fear of failure"));
             int approaching=app.world.id(L"World");
             auto priority=Pictures::priority(app.world,app.s,approaching,app.world.id(L"Signal"));
@@ -2519,6 +2574,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             if(edition){
                 dir=dir/L"PerspectiveSources"/L"Imports"/editionId;
                 check(filesystem::is_regular_file(dir/L"observers.jsonl"));
+                app.pictures.edition=dir;
                 askName=false;
             }
             app.personal=dir/L"observers.jsonl";

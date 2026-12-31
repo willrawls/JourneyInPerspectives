@@ -117,6 +117,31 @@ class SharingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             sharing.public_rows([dict(row,axes=[])],[],False)
 
+    def test_paintings_share_labels_and_round_trip_offline(self):
+        self.assertEqual(sharing.painting_name(" Memory "),"paint-3348685368019988462.jpg")
+        self.assertNotEqual(sharing.painting_name("Memories"),sharing.painting_name("Memory"))
+        blob=(Path(__file__).parent/"art"/"memory.jpg").read_bytes()
+        pictures=self.root/"Book"/"Paintings"
+        pictures.mkdir()
+        for name in ("test","Light","secret"):
+            (pictures/sharing.painting_name(name)).write_bytes(blob)
+        (pictures/"private.jpg").write_bytes(b"private data")
+        tables=dict(nodes=["You","Book / test"],observers=["You"],dimensions=["Light","Test"])
+        package = sharing.publish(self.home,self.root,[],[],[],tables=tables,validator=lambda f:None)
+        data=json.loads(package.read_text(encoding="utf8"))
+        self.assertEqual(set(data["paintings"]),{"test","light"})
+        self.assertEqual(data["contents"]["paintingCount"],2)
+        folder=sharing.install(package,self.root,lambda f:None)
+        self.assertEqual((folder/"Paintings"/sharing.painting_name("TEST")).read_bytes(),blob)
+        again=sharing.publish(folder,self.root,[],[],[],tables=tables,validator=lambda f:None)
+        self.assertEqual(json.loads(again.read_text(encoding="utf8"))["paintings"],data["paintings"])
+        for bad in [{"test":"YWJj"},{"../secret":data["paintings"]["test"]}]:
+            data["paintings"]=bad
+            package.write_text(json.dumps(data),encoding="utf8")
+            with self.assertRaises(ValueError):
+                sharing.install(package,self.root,lambda f:None)
+        self.assertEqual(list((self.root/"Imports").iterdir()),[folder])
+
     def test_allowlist_and_isolated_install(self):
         path = sharing.publish(self.home,self.root,[],[],[],validator=lambda f:None)
         text=path.read_text(encoding="utf-8")

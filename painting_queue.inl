@@ -1,23 +1,9 @@
-// Included by Pictures. The queue is rebuilt from the current view instead of
-// letting old camera positions consume the rest of the session budget.
+// Exact label index. Match case and spacing variants, never synonyms or plurals.
+// Keep the UTF-16 filename mapping in sync with sharing.painting_name.
 static S motif(S name){
-    for(auto& c:name)c=wchar_t(towlower(c));
-    static const map<S,S> families={
-        {L"memories",L"memory"},{L"remembering",L"memory"},{L"recollection",L"memory"},
-        {L"recollections",L"memory"},{L"fears",L"fear"},{L"afraid",L"fear"},
-        {L"fearful",L"fear"},{L"trusting",L"trust"},{L"trusts",L"trust"},
-        {L"connections",L"connection"},{L"connected",L"connection"},
-        {L"joyful",L"joy"},{L"happiness",L"joy"},{L"sad",L"sadness"},{L"sorrow",L"sadness"},
-        {L"breathing",L"breath"},{L"breaths",L"breath"},{L"silent",L"silence"},
-        {L"thinking",L"thought"},{L"thoughts",L"thought"},{L"perspectives",L"perspective"},
-        {L"aware",L"awareness"},{L"attentive",L"attention"},
-        {L"uncertain",L"uncertainty"},{L"choices",L"choice"},{L"decisions",L"decision"}};
+    for(auto& c:name)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
     wistringstream input(name);S term,key;
-    while(input>>term){
-        if(term==L"the"||term==L"an"||term==L"a")continue;
-        if(!key.empty())key+=L" ";
-        key+=families.contains(term)?families.at(term):term;
-    }
+    while(input>>term){if(!key.empty())key+=L" ";key+=term;}
     return key;
 }
 
@@ -58,33 +44,145 @@ static vector<int> priority(const World& w,const State& s,int approaching,int se
 static filesystem::path mural(const filesystem::path& folder,const S& label){
     return folder/(L"paint-"+to_wstring(labelHash(label))+L".jpg");
 }
-static int createPainting(S label,filesystem::path folder,filesystem::path dir,const atomic_bool& stop){
+// Collection files are independent copies. The shared directory is only an
+// index of reusable originals. Never expose a half-written file to another window.
+static void copyPainting(const filesystem::path& source,const filesystem::path& dest,bool replace=false){
+    if(!replace&&filesystem::exists(dest))return;
+    auto temp=dest;temp+=L"."+to_wstring(GetCurrentProcessId())+L"."+to_wstring(GetCurrentThreadId())+L".part";
+    filesystem::copy_file(source,temp,filesystem::copy_options::overwrite_existing);
+    if(!MoveFileExW(temp.c_str(),dest.c_str(),replace?MOVEFILE_REPLACE_EXISTING:0)){
+        filesystem::remove(temp);
+        check(!replace&&filesystem::is_regular_file(dest));
+    }
+}
+
+static set<S> scan(filesystem::path folder,filesystem::path shared,filesystem::path bundled,map<S,S> labels){
+    set<S> result;
     filesystem::create_directories(folder);
-    auto dest=mural(folder,label);
-    if(filesystem::exists(dest))return 0;
-    auto request=folder/(L"paint-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(labelHash(label))+L".txt");
+    filesystem::create_directories(shared);
+    for(auto& [key,name]:labels){
+        auto local=mural(folder,key),original=mural(shared,key);
+        if(!filesystem::exists(local)){
+            if(filesystem::is_regular_file(original))copyPainting(original,local);
+            else if(key==L"memory"&&filesystem::is_regular_file(bundled))copyPainting(bundled,local);
+        }
+        if(filesystem::is_regular_file(local)){
+            copyPainting(local,original);
+            result.insert(key);
+        }
+    }
+    return result;
+}
+
+void configure(const World& w,const S& owner,Art& art){
+    if(root.empty())return;
+    int count=w.count()+int(w.nodes.size());
+    if(revision==count&&scope==owner)return;
+    revision=count;scope=owner;nextPlan=0;indexed=false;ready.clear();force.clear();
+    resident.clear();displayed.clear();art.paintings.clear();catalog.clear();failed.clear();
+    preview=priorAxis=priorFocus=-1;
+    auto base=root/L"PerspectiveSources";
+    if(!edition.empty())base=edition;
+    else if(!owner.empty()&&owner!=L"."&&owner!=L".."&&owner.find_first_of(L"/\\:")==S::npos)
+        base/=owner;
+    collection=base/L"Paintings";
+    auto include=[&](const S& label){
+        auto key=motif(label);
+        if(!key.empty()&&label.size()<=128)catalog.emplace(key,label);
+    };
+    for(int d=0;d<w.count();++d){
+        auto& name=w.dimensions[d];
+        if(d>=100&&edition.empty()&&w.aiAxes.contains(name)&&w.aiAxes.at(name).first!=owner)continue;
+        include(name);
+    }
+    for(auto& [i,t]:w.terms)if(t.active&&(!edition.empty()||t.source==owner))include(t.word);
+    for(int i=0;i<w.originalCount;i++)include(subject(w,i));
+    status=L"Checking cache";
+}
+
+static int createPainting(S label,filesystem::path folder,filesystem::path shared,
+                          filesystem::path dir,const atomic_bool& stop,bool replace){
+    // Single flight per normalized label, including separate imported windows.
+    auto name=L"Local\\JourneyPainting-"+to_wstring(labelHash(label));
+    HANDLE lock=CreateMutexW(nullptr,FALSE,name.c_str());
+    if(!lock)return 4;
+    DWORD wait;
+    do{wait=WaitForSingleObject(lock,100);}while(wait==WAIT_TIMEOUT&&!stop);
+    if(wait!=WAIT_OBJECT_0&&wait!=WAIT_ABANDONED){CloseHandle(lock);return 4;}
+    struct Guard{HANDLE h;~Guard(){ReleaseMutex(h);CloseHandle(h);}} guard{lock};
+    auto dest=mural(folder,label),original=mural(shared,label);
+    if(!replace&&filesystem::is_regular_file(original)){
+        copyPainting(original,dest);return 5;
+    }
+    if(!replace&&filesystem::is_regular_file(dest)){
+        copyPainting(dest,original);return 5;
+    }
+    auto request=shared/(L"paint-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(labelHash(label))+L".txt");
     ofstream out(request,ios::binary);
     out<<winrt::to_string(label);out.close();
     if(!out)return 4;
     int code=run(request,dir,stop,180000);
     filesystem::remove(request);
     request.replace_extension(L".jpg");
-    if(!code)filesystem::rename(request,dest);
-    else filesystem::remove(request);
+    if(!code){
+        filesystem::rename(request,original);
+        copyPainting(original,dest,true);
+    }else filesystem::remove(request);
     return code;
 }
+
 map<S,Texture> resident;
 map<int,S> displayed;
+S nextJob(const World& w,const State& state,const vector<int>& ids)const{
+    if(!force.empty())return force;
+    auto missing=[&](const S& key){return catalog.contains(key)&&!ready.contains(key)&&!failed.contains(key);};
+    for(int id:ids){
+        auto key=motif(subject(w,id));
+        if(missing(key))return key;
+    }
+    auto weights=state.live(w,state.focus,state.view);
+    S best;
+    float high=-1;
+    for(int d=0;d<w.count();d++){
+        auto key=motif(w.dimensions[d]);
+        float value=fabsf(weights[d]);
+        if(value>high&&missing(key)){best=key;high=value;}
+    }
+    for(auto& [id,t]:w.terms)if(t.active){
+        auto key=motif(t.word);
+        if(!missing(key))continue;
+        for(auto [d,a]:t.affinity)if(a*fabsf(weights[d])>high){
+            best=key;high=a*fabsf(weights[d]);
+        }
+    }
+    if(best.empty())for(auto& [key,name]:catalog)if(missing(key))return key;
+    return best;
+}
 bool updatePaintings(Art& art,const World& w,const State& state,ComPtr<ID3D11Device> gpu,
                      float dt,int approaching,int selected){
     bool changed=false;
+    auto shared=root/L"NodePictures";
+    if(indexing.valid()&&indexing.wait_for(chrono::milliseconds(0))==future_status::ready){
+        try{
+            auto items=indexing.get();
+            if(scope==indexScope){resident.erase(L"memory");ready=move(items);indexed=true;status=L"Ready";nextPlan=0;changed=true;}
+        }catch(...){blocked=indexed=true;status=L"Cannot open painting cache.";}
+    }
+    if(!indexed&&!indexing.valid()&&!collection.empty()&&!generating.valid()){
+        indexScope=scope;
+        try{indexing=async(launch::async,scan,collection,shared,bin/L"art"/L"memory.jpg",catalog);}
+        catch(...){blocked=indexed=true;status=L"Cache unavailable.";}
+    }
     if(generating.valid()&&generating.wait_for(chrono::milliseconds(0))==future_status::ready){
         int code=4;
         try{code=generating.get();}catch(...){}
-        if(!code){status=L"Saved "+job;nextPlan=0;}
-        else if(paint&&!cancel){
-            failed.insert(job);
-            blocked=true;
+        if(code==5)--used;
+        if((code==0||code==5)&&jobScope==scope){
+            ready.insert(job);resident.erase(job);
+            if(loading==job)loading.clear();
+            status=L"Saved "+job;nextPlan=0;changed=true;
+        }else if(code!=0&&code!=5&&paint&&!cancel){
+            failed.insert(job);blocked=true;
             status=code==2?L"Check JIP_CHATGPT_TOKEN and image access.":
                    code==3?L"API limit reached. Save to retry.":L"Image unavailable. Save to retry.";
         }
@@ -92,41 +190,39 @@ bool updatePaintings(Art& art,const World& w,const State& state,ComPtr<ID3D11Dev
     if(decoding.valid()&&decoding.wait_for(chrono::milliseconds(0))==future_status::ready){
         try{
             auto t=decoding.get();
-            if(t)resident[loading]=t;
-        }catch(...){failed.insert(loading);}
+            if(t&&!loading.empty()&&loadScope==scope)resident[loading]=t;
+        }catch(...){failed.insert(loading);status=L"Unreadable image. Select it to regenerate.";}
         nextPlan=0;
     }
-    if(!paint||transparency==100){
-        changed=!art.paintings.empty();
+    if(enabled||transparency==100){
+        changed|=!art.paintings.empty();
         art.paintings.clear();displayed.clear();resident.clear();
         return changed;
     }
+    int axis=state.axis(w);
+    if(state.focus!=priorFocus)preview=-1;
+    else if(axis!=priorAxis)preview=axis;
+    priorFocus=state.focus;priorAxis=axis;
     auto now=GetTickCount64();
-    int lead=approaching>=0?approaching:state.focus;
+    int lead=approaching>=0?approaching:preview>=0?-2-preview:state.focus;
     if(now>=nextPlan||lead!=lastTarget){
         lastTarget=lead;nextPlan=now+350;
-        auto folder=root/L"NodePictures";
         auto ids=priority(w,state,approaching,selected);
+        if(preview>=0&&preview<w.count())ids.insert(ids.begin()+(approaching>=0?1:0),-2-preview);
         map<int,S> visible;
         set<S> keep;
-        S next;
         for(int id:ids){
-            S name=motif(subject(w,id));
-            if(name.empty()||!keep.insert(name).second){
-                if(!name.empty())visible[id]=name;
-                continue;
-            }
-            visible[id]=name;
-            if(name==L"memory"&&art.memoryMural)resident[name]=art.memoryMural;
+            auto name=motif(subject(w,id));
+            if(name.empty())continue;
+            int slot=id<=-2?state.focus:id;
+            visible.emplace(slot,name);
+            if(!keep.insert(name).second)continue;
+            if(name==L"memory"&&!ready.contains(name)&&art.memoryMural)resident[name]=art.memoryMural;
             if(resident.contains(name)||failed.contains(name))continue;
-            error_code ec;
-            auto path=mural(folder,name);
-            if(filesystem::is_regular_file(path,ec)){
-                if(!decoding.valid()){
-                    loading=name;
-                    try{decoding=async(launch::async,decode,gpu,path);}catch(...){}
-                }
-            }else if(next.empty())next=name;
+            if(ready.contains(name)&&!decoding.valid()){
+                loading=name;loadScope=scope;
+                try{decoding=async(launch::async,decode,gpu,mural(collection,name));}catch(...){}
+            }
         }
         erase_if(resident,[&](auto& item){return !keep.contains(item.first);});
         erase_if(art.paintings,[&](auto& item){
@@ -135,13 +231,19 @@ bool updatePaintings(Art& art,const World& w,const State& state,ComPtr<ID3D11Dev
             return remove;
         });
         displayed=visible;
-        for(auto& [id,name]:visible)if(resident.contains(name))art.paintings[id].texture=resident.at(name);
-        if(!next.empty()&&!blocked&&used<limit&&!generating.valid()&&!pending.valid()){
-            job=next;cancel=false;
-            try{
-                generating=async(launch::async,createPainting,job,folder,bin,cref(cancel));
-                ++used;status=L"Painting "+job;
-            }catch(...){blocked=true;status=L"Worker unavailable. Save to retry.";}
+        for(auto& [id,name]:visible)if(resident.contains(name)){
+            auto& p=art.paintings[id];
+            if(p.texture.Get()!=resident.at(name).Get()){p.texture=resident.at(name);changed=true;}
+        }
+        if(indexed&&paint&&!paused&&!blocked&&used<limit&&!generating.valid()&&!pending.valid()&&(!force.empty()||ready.size()<catalog.size())){
+            S next=nextJob(w,state,ids);
+            if(!next.empty()){
+                job=next;jobScope=scope;cancel=false;
+                try{
+                    generating=async(launch::async,createPainting,job,collection,shared,bin,cref(cancel),!force.empty());
+                    force.clear();++used;status=L"Painting "+job;
+                }catch(...){blocked=true;status=L"Worker unavailable. Save to retry.";}
+            }
         }
     }
     for(auto& [id,p]:art.paintings){
