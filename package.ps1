@@ -1,4 +1,4 @@
-param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.8.0')
+param([ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version = '1.9.0')
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 function Invoke-BuildTool($tool, [string[]]$options) {

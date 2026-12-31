@@ -995,8 +995,18 @@ struct App: Connections {
             }
             World next=world;
             auto entry=analysis::apply(next,record);
-            ofstream out(personal,ios::app);
-            out<<winrt::to_string(record.Stringify())<<'\n';out.close();check(bool(out));
+            // Leave the current journal intact if staging or installing the pass fails.
+            auto staged=session;
+            staged.replace_extension(L".journal");
+            try{
+                if(filesystem::exists(personal))filesystem::copy_file(personal,staged);
+                ofstream out(staged,ios::app);
+                out<<winrt::to_string(record.Stringify())<<'\n';out.close();check(bool(out));
+                check(MoveFileExW(staged.c_str(),personal.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0);
+            }catch(...){
+                filesystem::remove(staged,ec);
+                throw;
+            }
             world=move(next);selectCollection(record.GetNamedString(L"collection").c_str(),entry);
             filesystem::remove(session,ec);
         }catch(...){

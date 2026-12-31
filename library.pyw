@@ -14,7 +14,7 @@ from tkinter.scrolledtext import ScrolledText
 from library_key import machine_key
 
 from terms import index_terms
-from interpret import init_log, log, options, TOKEN, MODEL, analyze, chunks, collect, read, save
+from interpret import init_log, log, options, TOKEN, MODEL, Reading, excerpts, analyze, chunks, collect, read, save
 
 
 def machine_prompt():
@@ -196,7 +196,8 @@ class Library:
                 folder=collect(self.library,name,files)
                 self.refresh(folder.name)
             except Exception as exc:
-                messagebox.showerror("Adding files",str(exc))
+                self.refresh(name)
+                messagebox.showerror("Adding files",f"{exc}\nSelect the same files again to resume the copy.")
 
     def display(self, text):
         self.text.configure(state="normal")
@@ -218,6 +219,9 @@ class Library:
                          "   /   "+entry.get("effort","auto")+"\n\n"+describe(entry["analysis"]))
 
     def show(self, event=None):
+        self.reading=None
+        self.run.configure(text="Analyze / refine")
+        self.reread.set(False)
         self.draft=None
         self.apply.configure(state="disabled")
         self.prior={}
@@ -263,10 +267,77 @@ class Library:
         self.display(self.files+"\n\n"+("Last applied reading\n"+prior_files+"\n\n"+describe(self.prior)
                      if self.prior else "Ready for a first reading."))
 
+        if names:
+            try:
+                self.reading=Reading(self.folder,self.catalog,self.prior,count)
+            except OSError as exc:
+                self.status.set(f"Cannot check files. {exc}")
+                return
+            saved=self.reading.data
+            if "terms" in saved:
+                self.review(saved["graph"],saved["terms"])
+            elif saved:
+                self.run.configure(text="Resume analysis")
+                self.status.set("Resume   /   "+saved["stage"]+"   /   Completed work is saved.")
+            elif not count and any((self.folder/"Excerpts").glob("*.json")):
+                self.run.configure(text="Resume analysis")
+                self.status.set("Saved excerpts found. Resume to verify them against the current files.")
+
     def start(self):
-        settings=self.configure_model()
-        if not settings:
+        if not self.reading:
+            self.show()
+            if not self.reading:
+                return
+        self.fresh = self.reread.get()
+        self.local = "graph" in self.reading.data and "terms" not in self.reading.data and not self.fresh
+        self.settings_used = self.reading.data["settings"] if self.local else self.configure_model()
+        if not self.settings_used:
             return
+        for w in [self.run,self.apply,self.new,self.explore,self.addfile,self.choice,self.passes]:
+            w.configure(state="disabled")
+        self.status.set("Checking saved progress...")
+        self.background(self.prepare)
+
+    def background(self, operation):
+        def work():
+            try:
+                self.events.put(operation())
+            except Exception as exc:
+                log.error("Analysis stopped type=%s",type(exc).__name__)
+                self.events.put(exc)
+        threading.Thread(target=work,daemon=True).start()
+
+    def prepare(self):
+        self.reading.check()
+        if not self.reading.data:
+            self.reading.begin()
+        def extraction(stage):
+            if self.reading.data["stage"].startswith(("Reading files", "Checking file", "Local OCR", "Reading PDF")):
+                self.reading.update(stage=stage)
+            self.events.put(stage)
+        parts = chunks(self.folder, extraction)
+        self.reading.check()
+        if self.local:
+            return self.reading.finish(parts, self.events.put)
+        missing = 0
+        if len(parts)>1 or len(next(iter(parts.values())))>3000:
+            resume_fresh = self.reading.data.get("fresh") and "terms" not in self.reading.data
+            for text in parts.values():
+                if self.fresh or not excerpts(self.folder/"Excerpts", text, **self.settings_used,
+                                              fresh=resume_fresh, reading=self.reading)[1]:
+                    missing += 1
+        return dict(parts=parts, missing=missing)
+
+    def confirm(self, parts, missing):
+        settings = self.settings_used
+        if not messagebox.askokcancel("Analyze with OpenAI",
+                f"{settings['model']} ({settings['effort']})   /   {len(parts)} passages\n"
+                f"{missing} need excerpt analysis. Verified work is reused unless you chose Reread files.\n\n"
+                f"Send source text ({sum(map(len,parts.values())):,} characters in the collection), "
+                "excerpts, network names, links and prior analysis to OpenAI? "
+                f"Up to {missing*2+2} API calls including possible corrections. "
+                "API charges apply. Only continue with material you may share."):
+            return False
         mode=self.mode.get()
         if mode=="Ask each time":
             key=simpledialog.askstring("OpenAI","API key for this pass only",show="*",parent=self.root)
@@ -276,68 +347,66 @@ class Library:
             key=os.environ.get(TOKEN) or machine_key()
         if not key or not key.strip():
             messagebox.showinfo("API key","Choose Ask each time or Set system key, then select System key.")
-            return
-        try:
-            parts=chunks(self.folder)
-        except Exception as exc:
-            log.error("Reading files failed type=%s",type(exc).__name__)
-            messagebox.showerror("Reading files",str(exc))
-            return
-        calls=1 if len(parts)==1 and len(next(iter(parts.values())))<=3000 else len(parts)+1
-        if not messagebox.askokcancel("Analyze with OpenAI",
-                f"Use {settings['model']} ({settings['effort']})? Send up to {sum(map(len,parts.values())):,} "
-                "characters of text, network names, links and "
-                f"prior analysis to OpenAI? Up to {calls} API calls plus one possible correction. "
-                "API charges apply. Only continue with material you may share."):
-            return
-        for w in [self.run,self.apply,self.new,self.explore,self.addfile,self.choice,self.passes]:
-            w.configure(state="disabled")
-        self.draft=None
-        self.passes["values"]=[f"Pass {i+1}" for i in range(len(self.history))]
-        self.passes.set("")
-        self.used=settings
-        fresh=self.reread.get()
+            return False
+        self.reread.set(False)
         def work():
-            try:
-                graph=analyze(key.strip(),parts,self.catalog,self.prior,self.events.put,**settings,
-                              cache=self.folder/"Excerpts",fresh=fresh)
-                self.events.put((graph,index_terms(parts,graph)))
-            except Exception as exc:
-                log.error("Analysis stopped type=%s",type(exc).__name__)
-                self.events.put(exc)
-        threading.Thread(target=work,daemon=True).start()
+            self.reading.begin(self.fresh)
+            analyze(key.strip(),parts,self.catalog,self.prior,self.events.put,**settings,
+                    cache=self.folder/"Excerpts",reading=self.reading)
+            return self.reading.finish(parts,self.events.put)
+        self.background(work)
+        return True
+
+    def review(self, graph, terms):
+        self.draft,self.terms=graph,terms
+        self.used=self.reading.data["settings"]
+        self.run.configure(text="Analyze again")
+        self.passes["values"]=[f"Pass {i+1}" for i in range(len(self.history))]+["Proposed revision"]
+        self.passes.current(len(self.history))
+        self.status.set("Saved proposal. Review this revision before applying it.")
+        self.display(self.files+"\n\n"+describe(self.draft)+"\n\nSource terms\n"+", ".join(t["term"] for t in self.terms))
+        self.apply.configure(state="normal")
 
     def poll(self):
         try:
             result=self.events.get_nowait()
-            if isinstance(result,str):
+            # Drain progress bursts without delaying completion behind hundreds of pages.
+            while isinstance(result,str):
                 self.status.set(result)
+                result=self.events.get_nowait()
+            if isinstance(result,dict):
+                try:
+                    if self.confirm(**result):
+                        return
+                except Exception as exc:
+                    result=exc
+            for w in [self.run,self.new,self.addfile,self.explore]:
+                w.configure(state="normal")
+            self.choice.configure(state="readonly")
+            self.passes.configure(state="readonly")
+            if isinstance(result,tuple):
+                self.review(*result)
             else:
-                for w in [self.run,self.new,self.addfile]:
-                    w.configure(state="normal")
-                self.explore.configure(state="normal")
-                self.choice.configure(state="readonly")
-                self.passes.configure(state="readonly")
+                self.show()
                 if isinstance(result,Exception):
-                    self.status.set("Analysis stopped. Your network is unchanged.")
-                    messagebox.showerror("Analysis",str(result) if isinstance(result,ValueError)
+                    messagebox.showerror("Analysis",str(result) if isinstance(result,(ValueError,OSError))
                                          else "Unable to complete analysis. Check the source and connection.")
-                else:
-                    self.draft,self.terms=result
-                    self.passes["values"]=[f"Pass {i+1}" for i in range(len(self.history))]+["Proposed revision"]
-                    self.passes.current(len(self.history))
-                    self.status.set("Review this proposed revision before applying it.")
-                    self.display(self.files+"\n\n"+describe(self.draft)+"\n\nSource terms\n"+", ".join(t["term"] for t in self.terms))
-                    self.apply.configure(state="normal")
         except Empty:
             pass
-        self.poll_id=self.root.after(100,self.poll)
+        finally:
+            self.poll_id=self.root.after(100,self.poll)
 
     def commit(self):
         record=dict(collection=self.folder.name,analysis=self.draft,terms=getattr(self,"terms",[]),files=self.files,**self.used)
         from uuid import uuid4
-        save(self.folder/("pass-"+uuid4().hex+".json"),record)
-        save(self.session.with_suffix(".result"),record)
+        try:
+            self.reading.check()
+            identifier=self.reading.data.get("id") or uuid4().hex
+            save(self.folder/("pass-"+identifier+".json"),record)
+            save(self.session.with_suffix(".result"),record)
+        except (OSError,ValueError) as exc:
+            messagebox.showerror("Apply revision",str(exc))
+            return
         log.info("Submitted revision for native import")
         self.root.destroy()
 

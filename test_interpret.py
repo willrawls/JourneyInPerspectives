@@ -83,7 +83,157 @@ class Tests(unittest.TestCase):
                 ai.analyze("",parts,CATALOG,{},lambda _:None,ask,cache=Path(tmp),fresh=fresh)
             self.assertEqual(len(calls),4)
             ai.analyze("",parts,CATALOG,{},lambda _:None,ask,cache=Path(tmp),effort="medium")
-            self.assertEqual(len(calls),6)
+            self.assertEqual(len(calls),4)
+
+    def test_incomplete_copy_and_extraction(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first, second = root/"1.txt", root/"2.txt"
+            first.write_text("A mark remains", encoding="utf-8")
+            with self.assertRaises(FileNotFoundError):
+                ai.collect(root, "Book", [first,second])
+            second.write_text("", encoding="utf-8")
+            folder = ai.collect(root, "Book", [first,second])
+            with self.assertRaises(ValueError):
+                ai.chunks(folder)
+            (folder/"Originals"/second.name).write_text("The hand holds", encoding="utf-8")
+            with patch.object(ai,"extract",wraps=ai.extract) as extract:
+                self.assertEqual(len(ai.chunks(folder)),2)
+                self.assertEqual(extract.call_count,1)
+
+    def test_ocr_resumes_missing_page(self):
+        from unittest.mock import patch
+        from pypdf import PdfWriter
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            book=root/"scan.pdf"
+            writer=PdfWriter()
+            for _ in range(2):
+                writer.add_blank_page(width=100,height=100)
+            writer.write(book)
+            folder=ai.collect(root,"Book",[book])
+            def interrupt(path, numbers):
+                yield 0,"A mark remains"
+                raise InterruptedError
+            with patch.object(ai,"ocr_pages",interrupt), self.assertRaises(InterruptedError):
+                ai.chunks(folder)
+            with patch.object(ai,"ocr_pages",return_value=[(1,"The hand holds")]) as ocr:
+                self.assertEqual(ai.chunks(folder)["1.1"],"A mark remains The hand holds")
+                self.assertEqual(ocr.call_args.args[1],[1])
+            self.assertTrue(ai.garbled("\x98\x99\x99\x99"))
+
+    def test_passage_resume_and_repair(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as tmp:
+            folder=ai.collect(Path(tmp),"Book",[])
+            cache=folder/"Excerpts"
+            parts={"1.1":"A mark remains","2.1":"The hand holds"}
+            def run(ask,fresh=False,effort="low"):
+                reading=ai.Reading(folder,CATALOG,{},0)
+                reading.begin(fresh)
+                return ai.analyze("",parts,CATALOG,{},lambda _:None,ask,
+                                  cache=cache,effort=effort,reading=reading)
+            old=ai.hashlib.sha256((ai.MODEL+"|medium|A mark remains").encode()).hexdigest()
+            ai.save(cache/(old+".json"),[dict(idea="mark",quote="A mark remains")])
+            ask=Mock(side_effect=[{"notes":[]}, InterruptedError()])
+            with self.assertRaises(InterruptedError):
+                run(ask)
+            self.assertEqual(ask.call_args_list[0].args[2]["text"],parts["2.1"])
+            ask=Mock(side_effect=[{"notes":[dict(idea="hand",quote="S1")]},copy.deepcopy(GRAPH)])
+            self.assertEqual(run(ask,effort="high"),GRAPH)
+            self.assertIn("spans",ask.call_args_list[0].args[2])
+            ask=Mock(side_effect=[{"notes":[dict(idea="mark",quote=parts["1.1"])]},InterruptedError()])
+            with self.assertRaises(InterruptedError):
+                run(ask,True)
+            ask=Mock(side_effect=[{"notes":[dict(idea="hand",quote=parts["2.1"])]},copy.deepcopy(GRAPH)])
+            self.assertEqual(run(ask),GRAPH)
+            self.assertEqual(ask.call_args_list[0].args[2]["text"],parts["2.1"])
+
+    def test_correction_index_review_and_apply_resume(self):
+        from unittest.mock import Mock,patch
+        ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            book=home/"source.txt"
+            book.write_text("A mark remains. The hand holds.",encoding="utf-8")
+            folder=ai.collect(home/"PerspectiveSources","Book",[book])
+            parts=ai.chunks(folder)
+            def reopen():
+                reading=ai.Reading(folder,CATALOG,{},0)
+                reading.begin()
+                return reading
+            def run(ask):
+                return ai.analyze("",parts,CATALOG,{},lambda _:None,ask,reading=reopen())
+            invalid=copy.deepcopy(GRAPH)
+            invalid["axes"][0]["quote"]="Fake"
+            with self.assertRaises(InterruptedError):
+                run(Mock(side_effect=[invalid,InterruptedError()]))
+            ask=Mock(return_value=copy.deepcopy(GRAPH))
+            with patch.object(ai,"validate",side_effect=InterruptedError),self.assertRaises(InterruptedError):
+                run(ask)
+            self.assertIn("validation_error",ask.call_args.args[2])
+            graph=run(Mock(side_effect=AssertionError))
+            with patch("terms.index_terms",side_effect=InterruptedError),self.assertRaises(InterruptedError):
+                reopen().finish(parts,lambda _:None)
+            self.assertEqual(run(Mock(side_effect=AssertionError)),graph)
+            reopen().finish(parts,lambda _:None)
+            session=home/"network.json"
+            ai.save(session,CATALOG)
+            root=ui["tk"].Tk()
+            root.withdraw()
+            library=ui["Library"](root,session)
+            self.assertEqual(library.draft,graph)
+            with patch.dict(library.commit.__globals__,save=Mock(side_effect=[None,OSError()])), \
+                    patch.object(ui["messagebox"],"showerror") as error:
+                library.commit()
+                error.assert_called_once()
+            library.commit()
+            self.assertEqual(ai.read(session.with_suffix(".result"))["analysis"],graph)
+            self.assertFalse(ai.Reading(folder,CATALOG,graph,1).data)
+            self.assertFalse(ai.Reading(folder,dict(CATALOG,points=["A"]),{},0).data)
+            (folder/"Originals"/book.name).write_text("Change",encoding="utf-8")
+            self.assertFalse(ai.Reading(folder,CATALOG,{},0).data)
+
+    def test_dialog_resume_after_relaunch(self):
+        from unittest.mock import patch
+        import time
+        ui=runpy.run_path(str(Path(__file__).with_name("library.pyw")))
+        with tempfile.TemporaryDirectory() as tmp:
+            home=Path(tmp)
+            files=[home/"a.txt",home/"b.txt"]
+            for f,text in zip(files,["A mark remains","The hand holds"]):
+                f.write_text(text,encoding="utf-8")
+            ai.collect(home/"PerspectiveSources","Book",files)
+            session=home/"network.json"
+            ai.save(session,CATALOG)
+            answers=[{"notes":[dict(idea="mark",quote="A mark remains")]},
+                     ValueError("Offline"),{"notes":[dict(idea="hand",quote="The hand holds")]},
+                     copy.deepcopy(GRAPH)]
+            with patch.object(ui["messagebox"],"askokcancel",return_value=True), \
+                    patch.object(ui["messagebox"],"showerror") as error, \
+                    patch.dict(ai.os.environ,{ai.TOKEN:"offline-test"}), \
+                    patch.object(ai,"request",side_effect=answers) as request:
+                for attempt in range(2):
+                    root=ui["tk"].Tk()
+                    root.withdraw()
+                    library=ui["Library"](root,session)
+                    library.mode.set("Environment")
+                    library.run.invoke()
+                    limit=time.monotonic()+5
+                    while library.run.instate(["disabled"]) and time.monotonic()<limit:
+                        root.update()
+                        time.sleep(.01)
+                    self.assertTrue(library.run.instate(["!disabled"]))
+                    if attempt==0:
+                        self.assertEqual(library.run.cget("text"),"Resume analysis")
+                        self.assertIn("2.1",library.status.get())
+                    else:
+                        self.assertEqual(library.draft,GRAPH)
+                        self.assertTrue(library.apply.instate(["!disabled"]))
+                    root.destroy()
+                error.assert_called_once()
+                self.assertEqual(request.call_count,4)
 
     def test_source_terms(self):
         from terms import index_terms
