@@ -34,6 +34,16 @@ class Investigations(unittest.TestCase):
         self.assertNotIn("Private",prompt)
         self.assertEqual(research.question(dict(target=dict(name="You"))),"")
 
+    def test_a_weak_citation_does_not_get_laundered_by_a_second_link(self):
+        result = response()
+        refs = result["output"][1]["content"][0]["annotations"]
+        refs.append(dict(refs[0],url="https://www.sweetstudy.com/test"))
+        with self.assertRaises(ValueError):
+            research.evidence(result)
+        refs[1].update(url="https://example.com/page", title="Psychology homework help")
+        with self.assertRaises(ValueError):
+            research.evidence(result)
+
     def test_no_search_no_citations_or_invalid_urls(self):
         for url in ["javascript:alert(1)", "file:///C:/file", "https://bad url", "https://a@b/"]:
             with self.assertRaises(ValueError):
