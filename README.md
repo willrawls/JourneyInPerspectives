@@ -6,7 +6,7 @@ Explore a drawing from the point of view of the hand that made it, an observer r
 
 Select a point and choose **Investigate** or press **Ctrl+Q**. Journey looks two links beyond the target for up to three indirectly connected ideas. It favors multiple paths and discounts common hubs. These are leads to examine. Graph proximity alone cannot establish a claim.
 
-Review the proposed public question and remove private terms. After confirmation, the configured OpenAI model receives two separate requests. Only the edited question goes to the web-enabled request. Search terms can be reformulated by the model. The second request receives cited findings, the view, observer names, projected axes and relevant material from nearby nodes, including excerpts. It has no web tools. Both requests and web searches may incur charges. Choose a model in F6 that supports web search and structured outputs.
+Edit up to 2,000 characters. Enter adds a line and Ctrl+Enter continues. Review the proposed public question and remove private terms. After confirmation, the configured OpenAI model receives two separate requests. Only the edited question goes to the web-enabled request. Search terms can be reformulated by the model. The second request receives cited findings, the view, observer names, projected axes and relevant material from nearby nodes, including excerpts. It has no web tools. Both requests and web searches may incur charges. Choose a model in F6 that supports web search and structured outputs.
 
 The resulting investigation opens in your PDF reader. It explains a possible overlooked connection, compares evidence and rival explanations, and suggests what to observe next. Click a citation to inspect the original source. Journey checks citation identifiers against returned links. You still need to check whether the source supports the interpretation. Without a completed search and usable citations, no report is saved.
 
@@ -20,7 +20,7 @@ Press **F1** and click **PDF** beside **All controls**. Journey saves and opens 
 
 Setup skips the shortcut options when Journey already has a desktop shortcut. It skips the key page when a nonblank `JIP_CHATGPT_TOKEN` is available in the installer process, Windows user environment or machine environment. It leaves that key in place. Otherwise, leave the masked API key field blank to explore offline. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.6.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.7.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 
@@ -125,7 +125,11 @@ Inside a point, labeled axes radiate from your position. Gold indicates source d
 
 ### Node pictures
 
-**Ctrl+M** opens picture settings. Turn on Bing Images to search after resting inside a node for 0.6 seconds. The default is off. Transparency starts at 10% (90% opacity before lighting). At 100%, searches stop. The picture follows the camera and takes its tint from the room's energy waves. The reverse side mirrors the front, with a soft fade near the poles.
+**Ctrl+M** opens picture settings. Every interior has a local illustration. Visit Memory to see a bundled panorama offline. Both network modes start off. Choose **Paint panoramas** to generate an original visual metaphor with the OpenAI Image API. The app sends a short node label with a style prompt. The explorer node uses a generic silhouette. This background mode uses JIP_CHATGPT_TOKEN in the process environment or machine registry and can incur API charges each time the app runs. It does not prompt for a key per image. The limit starts at 12 requests per launch and can be set from 1 to 500. Save again to retry after a failure.
+
+One request runs at a time. The queue gives the approached node priority over the current node, selection and likely destinations ranked by the observer's live axis weights and term affinities. The active request finishes first. Panoramas use the full sphere, fade in and follow the camera and wave colors. Common word forms and selected synonyms share paintings. Generated JPEGs remain under NodePictures until cleared.
+
+Turn on Bing Images to search after resting inside a node for 0.6 seconds. The default is off. Transparency starts at 10% (90% opacity before lighting). At 100%, searches stop. The picture follows the camera and takes its tint from the room's energy waves. The reverse side mirrors the front, with a soft fade near the poles.
 
 The helper sends short node labels, including source terms, to Bing. The explorer node uses a generic silhouette query. No AI key is required. The helper requests filtered wide previews from public Bing Images results. Matches and filtering are imperfect and page changes can interrupt lookup. Missing pictures leave the existing background in place. Check rights before reusing any picture.
 

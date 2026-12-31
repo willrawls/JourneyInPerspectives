@@ -51,7 +51,7 @@ class StoryTests(unittest.TestCase):
             (collection/"Originals").mkdir(parents=True)
             session = home/"guide.json"
             story.save(session,dict(kind="guide",collection="Test",topics=topics,shortcuts=lines))
-            with patch("story.init_log"), patch("story.request") as api, patch("os.startfile") as opener, patch("tkinter.messagebox.showerror") as error:
+            with patch("story.init_log"), patch("story.request") as api, patch("os.startfile") as opener, patch("journey_ui.showerror") as error:
                 story.main(session)
                 api.assert_not_called()
                 error.assert_not_called()
@@ -81,11 +81,11 @@ class StoryTests(unittest.TestCase):
             stack.enter_context(patch.dict(os.environ, {"JIP_CHATGPT_TOKEN":"dummy"}))
             for name, value in [("story.init_log",None), ("tkinter.Tk.deiconify",None),
                                 ("tkinter.filedialog.askdirectory",folder),
-                                ("tkinter.messagebox.askokcancel",True),
-                                ("tkinter.messagebox.askyesno",True),
+                                ("journey_ui.askokcancel",True),
+                                ("journey_ui.askyesno",True),
                                 ("story.request",dict(title="The first step", scenes=[scene]*3))]:
                 stack.enter_context(patch(name, return_value=value))
-            errors = stack.enter_context(patch("tkinter.messagebox.showerror"))
+            errors = stack.enter_context(patch("journey_ui.showerror"))
             opener = stack.enter_context(patch("os.startfile"))
             story.main(session)
             errors.assert_not_called()
@@ -105,11 +105,11 @@ class StoryTests(unittest.TestCase):
             story.save(home/"interpret-folder.json",dict(folder=folder))
             stack.enter_context(patch.dict(os.environ, {"JIP_CHATGPT_TOKEN":"dummy"}))
             for name, value in [("story.init_log",None), ("tkinter.Tk.deiconify",None),
-                                ("tkinter.messagebox.askokcancel",True)]:
+                                ("journey_ui.askokcancel",True)]:
                 stack.enter_context(patch(name,return_value=value))
-            ask = stack.enter_context(patch("tkinter.messagebox.askyesno"))
+            ask = stack.enter_context(patch("journey_ui.askyesno"))
             choose = stack.enter_context(patch("tkinter.filedialog.askdirectory", return_value=folder))
-            errors = stack.enter_context(patch("tkinter.messagebox.showerror"))
+            errors = stack.enter_context(patch("journey_ui.showerror"))
             opener = stack.enter_context(patch("os.startfile"))
             provider = stack.enter_context(patch("story.request",return_value=pages))
             story.main(session)
@@ -141,8 +141,8 @@ class StoryTests(unittest.TestCase):
             for name in ["story.init_log", "tkinter.Tk.deiconify"]:
                 stack.enter_context(patch(name))
             choose = stack.enter_context(patch("tkinter.filedialog.askdirectory",return_value=folder))
-            consent = stack.enter_context(patch("tkinter.messagebox.askokcancel",return_value=True))
-            errors = stack.enter_context(patch("tkinter.messagebox.showerror"))
+            consent = stack.enter_context(patch("journey_ui.askokcancel",return_value=True))
+            errors = stack.enter_context(patch("journey_ui.showerror"))
             opener = stack.enter_context(patch("os.startfile"))
             chapter = dict(heading="My crossing",paragraphs=["I followed the river."])
             stack.enter_context(patch("story.request",return_value=dict(chapter_1=chapter)))

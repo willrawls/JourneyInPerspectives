@@ -95,6 +95,7 @@ inline S spacePrompt(const World& w,const State& s,const S& collection,bool allT
 struct PromptPreview {
     S brief,complete;
     static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+        if(auto themed=Panels::theme(h,msg,wp))return themed;
         if(msg==WM_INITDIALOG)SetWindowLongPtr(h,DWLP_USER,lp);
         else if(msg!=WM_COMMAND)return FALSE;
         auto edit=GetDlgItem(h,1101);

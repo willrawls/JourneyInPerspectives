@@ -28,6 +28,33 @@ class Investigations(unittest.TestCase):
         self.assertEqual(story.citation_label("https://example.org/Study_2006.pdf#page=4","untitled"),
                          "example.org - Study 2006.pdf (p. 4)")
 
+    def test_multiline_edit(self):
+        import journey_ui as ui
+        root=ui.tk.Tk()
+        root.withdraw()
+        ui.theme(root)
+        def descendants(win):
+            for child in win.winfo_children():
+                yield child
+                yield from descendants(child)
+        def edit():
+            field=next(w for w in descendants(root) if isinstance(w,ui.tk.Text))
+            field.focus_force()
+            field.event_generate("<Return>")
+            field.insert("insert","Second line")
+            field.event_generate("<Control-Return>")
+        def timeout():
+            for child in root.winfo_children():
+                child.destroy()
+        root.after(150,edit)
+        root.after(2000,timeout)
+        try:
+            result=ui.panel("Investigate","Review the question",root,kind="question",
+                            initialvalue="First line",buttons=("Continue","Cancel"))
+            self.assertEqual(result,"First line\nSecond line")
+        finally:
+            root.destroy()
+
     def test_query(self):
         prompt = research.question(self.data)
         self.assertIn("Recall",prompt)

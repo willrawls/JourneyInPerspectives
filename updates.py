@@ -1,4 +1,5 @@
 """Background check for the installed Windows build. No local data is uploaded."""
+import journey_ui
 import ctypes
 import hashlib
 import json
@@ -78,7 +79,7 @@ def startup(hwnd, pid):
         question = (f"Journey {new} is available. You have {current}.\n\n"
                     f"Download {size/1024**2:.1f} MB, close Journey and open Windows Setup?\n"
                     "Your collections and recordings will stay in place. Choose No to continue exploring.")
-        if user.MessageBoxW(window, question, "Journey update", 0x124) != 6:
+        if not journey_ui.askyesno("Journey update", question):
             return
         with tempfile.TemporaryDirectory(prefix="JourneyUpdate-") as tmp:
             with urlopen(DOWNLOAD, timeout=45) as stream:
@@ -86,8 +87,7 @@ def startup(hwnd, pid):
             # Only the native app knows if a recording or other work is active.
             if kernel.WaitForSingleObject(process, 0) == 258:
                 if user.SendMessageW(window, 0x8000+17, 0, 0) != 1:
-                    user.MessageBoxW(window, "Finish your current activity and restart Journey to try again.",
-                                     "Update postponed", 0x40)
+                    journey_ui.showinfo("Update postponed", "Finish your current activity and restart Journey to try again.")
                     return
             if kernel.WaitForSingleObject(process, 10000) != 0:
                 raise OSError("App still running")
@@ -99,7 +99,6 @@ def startup(hwnd, pid):
             kernel.SetDllDirectoryW(None)
             os.startfile(destination)
     except Exception:
-        user.MessageBoxW(None, "Could not download, verify or start the update. Restart Journey to retry or visit\n"+DOWNLOAD,
-                         "Journey update", 0x30)
+        journey_ui.showerror("Journey update", "Could not download, verify or start the update. Restart Journey to retry or visit\n"+DOWNLOAD)
     finally:
         kernel.CloseHandle(process)

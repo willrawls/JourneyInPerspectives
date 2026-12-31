@@ -241,7 +241,8 @@ def render(story, data):
                 block(scene["heading"], "Display", 22, ink, 10)
                 block(story["title"], "UI", 14, teal, 15)
                 if research and i == 1:
-                    block(data["question"], "UI", 12, ink, 14)
+                    query=" ".join(data["question"].split())
+                    block(query if len(query)<=320 else query[:317]+"...", "UI", 12, ink, 14)
                 if i == 3:
                     for point in (data.get("from", {}), data["target"]):
                         if point.get("source"):
@@ -317,12 +318,14 @@ def create(folder, data, key, config):
 
 def main(session):
     import tkinter as tk
-    from tkinter import messagebox, simpledialog, ttk
+    from tkinter import ttk
+    import journey_ui as messagebox, journey_ui as simpledialog
     home = session.parent
     init_log(home)
     root = tk.Tk()
     label = "Story"
     root.withdraw()
+    messagebox.theme(root)
     root.attributes("-topmost", True)
     try:
         selection = read(session)
@@ -348,14 +351,12 @@ def main(session):
         data = selection if view or journey or research else context(home, selection)
         if research:
             from research import question
-            query = simpledialog.askstring(label,
-                "Review the public research question. Remove any private names or terms.\n"
-                "Only this text goes to the web-enabled request. Cancel to stay offline.",
-                initialvalue=question(data),parent=root)
-            if not query or not query.strip():
+            query = messagebox.panel(label,
+                "Review the public question and remove any private details. Only this text goes "
+                "to web search. Enter starts a new line.",
+                parent=root,kind="question",initialvalue=question(data),buttons=("Continue","Cancel"))
+            if not query:
                 return
-            if len(query)>400:
-                raise ValueError("Please keep your question under 400 characters.")
             data["question"] = query.strip()
         import reportlab
         from library_key import machine_key

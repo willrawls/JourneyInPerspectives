@@ -51,11 +51,13 @@ class UpdateTests(unittest.TestCase):
                 dll=MagicMock()
                 user=dll.user32
                 user.GetWindowThreadProcessId.side_effect=lambda h,p:setattr(p._obj,"value",12)
-                user.MessageBoxW.return_value=choice
+                notices=MagicMock()
+                notices.askyesno.return_value=choice==6
                 user.SendMessageW.return_value=0 if busy else 1
                 dll.kernel32.OpenProcess.return_value=1
                 dll.kernel32.WaitForSingleObject.side_effect=[258,0]
-                with (patch.object(updates.sys,"executable",str(root/"helper.exe")),
+                with (patch.object(updates,"journey_ui",notices),
+                      patch.object(updates.sys,"executable",str(root/"helper.exe")),
                       patch.object(updates.ctypes,"windll",dll),
                       patch.object(updates.tempfile,"tempdir",tmp),
                       patch.object(updates,"urlopen",side_effect=responses) as get,

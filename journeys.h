@@ -156,6 +156,7 @@ struct Journeys {
         }
     }
     static INT_PTR CALLBACK quantity(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+        if(auto themed=Panels::theme(h,msg,wp))return themed;
         if(msg==WM_INITDIALOG){
             SetWindowLongPtr(h,DWLP_USER,lp);
             SetDlgItemInt(h,1105,3,FALSE);
@@ -169,12 +170,12 @@ struct Journeys {
         BOOL valid=FALSE;
         auto n=GetDlgItemInt(h,1104,&valid,FALSE);
         if(!valid||n<1||n>32){
-            MessageBox(h,L"Enter a number from 1 to 32.",L"Journey count",MB_ICONINFORMATION);
+            Panels::notify(h,L"Enter a number from 1 to 32.",L"Journey count",MB_ICONINFORMATION);
             SetFocus(GetDlgItem(h,1104));return TRUE;
         }
         auto length=GetDlgItemInt(h,1105,&valid,FALSE);
         if(!valid||length<1||length>30){
-            MessageBox(h,L"Enter a whole number from 1 to 30.",L"Minutes per journey",MB_ICONINFORMATION);
+            Panels::notify(h,L"Enter a whole number from 1 to 30.",L"Minutes per journey",MB_ICONINFORMATION);
             SetFocus(GetDlgItem(h,1105));return TRUE;
         }
         auto data=reinterpret_cast<Journeys*>(GetWindowLongPtr(h,DWLP_USER));
@@ -183,6 +184,7 @@ struct Journeys {
         return TRUE;
     }
     static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM wp,LPARAM lp){
+        if(auto themed=Panels::theme(h,msg,wp))return themed;
         if(msg==WM_INITDIALOG){
             auto& data=*reinterpret_cast<Journeys*>(lp);
             SetWindowLongPtr(h,DWLP_USER,lp);
@@ -222,7 +224,7 @@ struct Journeys {
             int i=int(SendDlgItemMessage(h,1001,LB_GETCURSEL,0,0));
             if(i<0||i>=int(data.files.size()))return TRUE;
             S confirm=L"Move this recording to the Recycle Bin?\n\n"+data.files[i].stem().wstring();
-            if(MessageBox(h,confirm.c_str(),L"Delete journey",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){
+            if(Panels::notify(h,confirm.c_str(),L"Delete journey",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)==IDYES){
                 data.removeIndex=i;EndDialog(h,0);
             }
             return TRUE;

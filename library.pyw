@@ -8,7 +8,8 @@ from queue import Queue, Empty
 import sys
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, simpledialog, ttk
+from tkinter import filedialog, ttk
+import journey_ui as messagebox, journey_ui as simpledialog
 from tkinter.scrolledtext import ScrolledText
 from library_key import machine_key
 
@@ -22,6 +23,8 @@ def machine_prompt():
 Add-Type -AssemblyName System.Windows.Forms
 $f = New-Object Windows.Forms.Form
 $f.Text = 'Set JIP_CHATGPT_TOKEN for all Windows users'
+$f.BackColor=[Drawing.Color]::FromArgb(11,20,34)
+$f.ForeColor=[Drawing.Color]::FromArgb(233,244,255)
 $f.Width=520
 $f.Height=195
 $f.StartPosition='CenterScreen'
@@ -29,9 +32,13 @@ $l=New-Object Windows.Forms.Label
 $l.Text='All users on this PC can read this API key. Saving replaces any existing machine value.'
 $l.SetBounds(16,10,470,40)
 $t=New-Object Windows.Forms.TextBox
+$t.BackColor=[Drawing.Color]::FromArgb(18,36,58)
+$t.ForeColor=$f.ForeColor
 $t.UseSystemPasswordChar=$true
 $t.SetBounds(16,56,470,28)
 $b=New-Object Windows.Forms.Button
+$b.BackColor=[Drawing.Color]::FromArgb(35,64,90)
+$b.FlatStyle='Flat'
 $b.Text='Save system key'
 $b.SetBounds(300,96,182,32)
 $b.DialogResult='OK'
@@ -86,11 +93,7 @@ class Library:
         root.minsize(780,560)
         root.iconbitmap(str(Path(__file__).with_name("Journey.ico")))
         root.configure(bg="#0b1422")
-        style = ttk.Style()
-        style.theme_use("clam")
-        style.configure(".", font=("Segoe UI",10), padding=5)
-        style.configure("TButton", background="#23405a", foreground="#ebf7ff", borderwidth=0)
-        style.map("TButton",background=[("active","#31627f")],foreground=[("disabled","#7892a6")])
+        messagebox.theme(root)
         def row():
             f=tk.Frame(root,bg="#0b1422")
             f.pack(fill="x",padx=20,pady=6)

@@ -8,6 +8,7 @@
 #include "connections.h"
 #include <functional>
 #include <sstream>
+#include "dialog_theme.h"
 #include "journeys.h"
 #include "guide.h"
 #include "prompt.h"
@@ -33,7 +34,7 @@ static winrt::fire_and_forget requestPin(HWND window){
             }
         }
     }catch(const winrt::hresult_error&){}
-    if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
+    if(IsWindow(window))Panels::notify(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
 }
 
 enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Investigate,Story,HelpTopic,ControlsTable,GuidePdf,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,EditProfile,DeleteProfile,SelectionPage,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
@@ -116,7 +117,7 @@ struct App: Connections {
             if(journeys.advance(ms,m))showMoment(m);
         }catch(...){
             exitReplay();
-            MessageBox(hwnd,L"The journey is incomplete or damaged.",L"Replay",MB_ICONWARNING);
+            Panels::notify(hwnd,L"The journey is incomplete or damaged.",L"Replay",MB_ICONWARNING);
         }
     }
     void replay(const filesystem::path& path){
@@ -127,7 +128,7 @@ struct App: Connections {
         }catch(...){
             if(journeys.replaying())journeys.in.close();
             journeys.in.clear();
-            MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Replay",MB_ICONWARNING);
+            Panels::notify(hwnd,L"This journey is damaged or needs its original source library.",L"Replay",MB_ICONWARNING);
         }
     }
     filesystem::path recordingDir()const{
@@ -152,7 +153,7 @@ struct App: Connections {
     void recordError(){
         if(journeys.recording())journeys.out.close();
         journeys.out.clear();
-        MessageBox(hwnd,L"Could not save this journey. Check available space and write access to the Journeys folder.",L"Recording",MB_ICONWARNING);
+        Panels::notify(hwnd,L"Could not save this journey. Check available space and write access to the Journeys folder.",L"Recording",MB_ICONWARNING);
     }
     void record(){
         dirty=true;
@@ -178,7 +179,7 @@ struct App: Connections {
                 auto earlier=journeys.earlier;
                 if(seed){
                     try{ensureTours();}
-                    catch(...){MessageBox(hwnd,L"Could not generate the starter journeys. Check the collection and available disk space.",L"Journeys",MB_ICONWARNING);}
+                    catch(...){Panels::notify(hwnd,L"Could not generate the starter journeys. Check the collection and available disk space.",L"Journeys",MB_ICONWARNING);}
                     seed=false;
                 }
                 journeys.list(earlier?personal.parent_path()/L"Journeys":recordingDir(),world);
@@ -188,24 +189,24 @@ struct App: Connections {
                 if(journeys.requested){
                     auto oldPointer=SetCursor(LoadCursor(nullptr,IDC_WAIT));
                     try{ensureTours(journeys.requested,journeys.minutes);}
-                    catch(...){MessageBox(hwnd,L"Could not finish generating journeys. Check available disk space.",L"Journeys",MB_ICONWARNING);}
+                    catch(...){Panels::notify(hwnd,L"Could not finish generating journeys. Check available disk space.",L"Journeys",MB_ICONWARNING);}
                     SetCursor(oldPointer);
                     continue;
                 }
                 if(journeys.removeIndex>=0){
                     try{recycleJourney(journeys.files.at(journeys.removeIndex));}
-                    catch(...){MessageBox(hwnd,L"Could not move the recording to the Recycle Bin.",L"Journeys",MB_ICONWARNING);}
+                    catch(...){Panels::notify(hwnd,L"Could not move the recording to the Recycle Bin.",L"Journeys",MB_ICONWARNING);}
                     continue;
                 }
                 if(choice==-2)record();
                 if(choice<=-3){
                     try{launchPdf(recordedReading(journeys.files.at(size_t(-choice-3))));}
-                    catch(...){MessageBox(hwnd,L"This journey is damaged or needs its original source library.",L"Interpret",MB_ICONWARNING);}
+                    catch(...){Panels::notify(hwnd,L"This journey is damaged or needs its original source library.",L"Interpret",MB_ICONWARNING);}
                 }
                 if(choice>0)replay(journeys.files.at(size_t(choice-1)));
                 break;
             }
-        }catch(...){MessageBox(hwnd,L"Could not open saved journeys.",L"Journeys",MB_ICONWARNING);}
+        }catch(...){Panels::notify(hwnd,L"Could not open saved journeys.",L"Journeys",MB_ICONWARNING);}
         browsing=false;dirty=true;
     }
     void replayControl(Action a){
@@ -255,7 +256,7 @@ struct App: Connections {
                 out<<'\n';
             }
             out.flush();
-            if(!out)MessageBox(hwnd,L"Could not save local bookmarks.",L"Journey",MB_OK);
+            if(!out)Panels::notify(hwnd,L"Could not save local bookmarks.",L"Journey",MB_OK);
         }else{
             ifstream in(file);string name,row;
             while(getline(in,name)&&getline(in,row)&&marks.size()<8){
@@ -485,9 +486,9 @@ struct App: Connections {
         menu=old;
         if(!world.obs.at(id).editable())return;
         S question=L"Delete "+world.observerTitle(id)+L" from your perspectives?\n\nPrevious recordings can still replay it. Its definition remains in the library history.";
-        if(MessageBox(hwnd,question.c_str(),L"Delete perspective",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+        if(Panels::notify(hwnd,question.c_str(),L"Delete perspective",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
         if(!removeObserver(world,id,personal)){
-            MessageBox(hwnd,message.c_str(),L"Delete perspective",MB_ICONWARNING);return;
+            Panels::notify(hwnd,message.c_str(),L"Delete perspective",MB_ICONWARNING);return;
         }
         repairView(s);
         for(auto& m:marks)repairView(m);
@@ -644,7 +645,7 @@ struct App: Connections {
             int count=int(next.nodes.size())-first;
             S prompt=L"Add "+to_wstring(count)+L" points, dimensions and perspectives each?\n\nLinked to "+world.title(s.focus)+
                 L" through "+world.observerTitle(s.view)+L". A copy of the text will be saved on this computer.";
-            if(MessageBox(hwnd,prompt.c_str(),L"Add source",MB_OKCANCEL)!=IDOK)return;
+            if(Panels::notify(hwnd,prompt.c_str(),L"Add source",MB_OKCANCEL)!=IDOK)return;
             auto folder=personal.parent_path()/L"PerspectiveSources"/path.stem()/L"Originals";
             filesystem::create_directories(folder);
             auto destination=folder/path.filename();
@@ -658,7 +659,7 @@ struct App: Connections {
             world=move(next);enter(first);s.view=view;s.weight[2]=1;
             cruising=true;clean=artOnly=false;lastAxis=world.count()-count;
         }catch(...){
-            MessageBox(hwnd,L"Could not load or save the source. Use UTF-8 text up to 512 KiB, with 1–128 nonempty lines of up to 2048 characters. Use Title | Observation or plain sentences.",L"Add source",MB_ICONWARNING);
+            Panels::notify(hwnd,L"Could not load or save the source. Use UTF-8 text up to 512 KiB, with 1–128 nonempty lines of up to 2048 characters. Use Title | Observation or plain sentences.",L"Add source",MB_ICONWARNING);
         }
     }
     HANDLE libraryProcess=nullptr;
@@ -852,12 +853,12 @@ struct App: Connections {
         try{
             PromptPreview preview{spacePrompt(world,s,activeCollection,false),spacePrompt(world,s,activeCollection,true)};
             check(DialogBoxParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(103),hwnd,PromptPreview::dialog,LPARAM(&preview))!=-1);
-        }catch(...){MessageBox(hwnd,L"Could not build the prompt.",L"Journey",MB_ICONWARNING);}
+        }catch(...){Panels::notify(hwnd,L"Could not build the prompt.",L"Journey",MB_ICONWARNING);}
         browsing=false;dirty=true;
     }
     void story(){
         if(latest.point<0){
-            MessageBox(hwnd,L"Apply a reading in the F6 library first.",L"Story",MB_ICONINFORMATION);return;
+            Panels::notify(hwnd,L"Apply a reading in the F6 library first.",L"Story",MB_ICONINFORMATION);return;
         }
         using namespace winrt::Windows::Data::Json;
         JsonObject data;
@@ -876,7 +877,7 @@ struct App: Connections {
         launchPdf(data);
     }
     void launchPdf(const winrt::Windows::Data::Json::JsonObject& data){
-        if(personal.empty()){MessageBox(hwnd,L"Local storage is unavailable.",L"PDF",MB_ICONWARNING);return;}
+        if(personal.empty()){Panels::notify(hwnd,L"Local storage is unavailable.",L"PDF",MB_ICONWARNING);return;}
         wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
         auto helper=filesystem::path(exe).parent_path()/L"story.py";
         auto dataPath=personal.parent_path()/(L"story-"+to_wstring(GetCurrentProcessId())+L"-"+to_wstring(GetTickCount64())+L".json");
@@ -884,7 +885,7 @@ struct App: Connections {
         S args=L"\""+helper.wstring()+L"\" \""+dataPath.wstring()+L"\"";
         if(!out||INT_PTR(ShellExecute(hwnd,L"open",supportProgram(helper.parent_path()).c_str(),args.c_str(),nullptr,SW_SHOWNORMAL))<=32){
             error_code ec;filesystem::remove(dataPath,ec);
-            MessageBox(hwnd,L"Could not launch the PDF writer. Check the installation and write access.",L"PDF",MB_ICONWARNING);
+            Panels::notify(hwnd,L"Could not launch the PDF writer. Check the installation and write access.",L"PDF",MB_ICONWARNING);
         }
     }
     void sharing(bool exporting){
@@ -920,7 +921,7 @@ struct App: Connections {
             S args=L"\""+(dir/L"sharing.py").wstring()+L"\" "+(exporting?L"export":L"import")+L" \""+info.wstring()+L"\"";
             check(INT_PTR(ShellExecute(hwnd,L"open",supportProgram(dir).c_str(),args.c_str(),dir.c_str(),SW_SHOWNORMAL))>32);
         }catch(...){
-            MessageBox(hwnd,L"Could not start sharing. Check the applied readings and Python installation.",L"Share",MB_ICONWARNING);
+            Panels::notify(hwnd,L"Could not start sharing. Check the applied readings and Python installation.",L"Share",MB_ICONWARNING);
         }
     }
     void library(){
@@ -940,7 +941,7 @@ struct App: Connections {
         info.lpFile=program.c_str();info.lpParameters=params.c_str();
         info.lpDirectory=dir.c_str();info.nShow=SW_SHOWNORMAL;
         if(out&&ShellExecuteEx(&info)&&info.hProcess)libraryProcess=info.hProcess;
-        else MessageBox(hwnd,L"Check your installation or Python environment.",L"Source library",MB_ICONWARNING);
+        else Panels::notify(hwnd,L"Check your installation or Python environment.",L"Source library",MB_ICONWARNING);
     }
     void chooseAxis(int axis){
         bankStart=axis<100?axis/16*16:100+(axis-100)/16*16;
@@ -972,7 +973,7 @@ struct App: Connections {
         CloseHandle(libraryProcess);libraryProcess=nullptr;
         error_code ec;filesystem::remove(session,ec);
         session.replace_extension(L".result");
-        if(code){MessageBox(hwnd,L"Could not open the source library. Check Python, Tk and library.pyw.",L"Journey",MB_ICONWARNING);return;}
+        if(code){Panels::notify(hwnd,L"Could not open the source library. Check Python, Tk and library.pyw.",L"Journey",MB_ICONWARNING);return;}
         if(!filesystem::exists(session,ec))return;
         try{
             ifstream in(session,ios::binary);
@@ -985,7 +986,7 @@ struct App: Connections {
                     selectCollection(name,{-1,-1,-1});return;
                 }
                 if(!collections.contains(name)){
-                    MessageBox(hwnd,L"Reopen Journey to load this collection's saved reading.",L"Collections",MB_ICONINFORMATION);
+                    Panels::notify(hwnd,L"Reopen Journey to load this collection's saved reading.",L"Collections",MB_ICONINFORMATION);
                     return;
                 }
                 selectCollection(name,collections.at(name));
@@ -999,7 +1000,7 @@ struct App: Connections {
             filesystem::remove(session,ec);
         }catch(...){
             ofstream(personal.parent_path()/L"analysis.log",ios::app)<<time(nullptr)<<" ERROR native analysis import failed\n";
-            MessageBox(hwnd,L"Could not apply those links. The proposed pass remains in PerspectiveSources.",L"Journey",MB_ICONWARNING);
+            Panels::notify(hwnd,L"Could not apply those links. The proposed pass remains in PerspectiveSources.",L"Journey",MB_ICONWARNING);
         }
     }
     int reading=0;
@@ -1042,7 +1043,7 @@ struct App: Connections {
         wchar_t exe[32768]{};GetModuleFileName(nullptr,exe,32768);
         auto page=filesystem::path(exe).parent_path()/L"Controls.html";
         if(INT_PTR(ShellExecute(hwnd,L"open",page.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
-            MessageBox(hwnd,L"Could not open Controls.html. Check the installation and default browser.",L"Controls",MB_ICONWARNING);
+            Panels::notify(hwnd,L"Could not open Controls.html. Check the installation and default browser.",L"Controls",MB_ICONWARNING);
     }
     void key(WPARAM k,bool repeat=false,bool ctrl=false,bool shift=false){
         dirty=true;
@@ -1267,7 +1268,7 @@ struct App: Connections {
                 if(src.empty())return;
                 error_code ec;
                 if(!photo(src)||!filesystem::copy_file(src,path,filesystem::copy_options::skip_existing,ec)){
-                    MessageBox(hwnd,L"Could not save the local sketch.",L"Sketch",MB_ICONWARNING);return;
+                    Panels::notify(hwnd,L"Could not save the local sketch.",L"Sketch",MB_ICONWARNING);return;
                 }
             }
             if(!art.sheets.contains(-1))art.loadPhoto(device.Get(),path);
@@ -1420,7 +1421,7 @@ struct App: Connections {
             if(second!=journeys.stamp/1000)dirty=true;
         }
         if(GetForegroundWindow()!=hwnd||IsIconic(hwnd))return;
-        if(pictures.update(art,world,s,device,dt))dirty=true;
+        if(pictures.update(art,world,s,device,dt,flight.active()?flight.target:-1,selected))dirty=true;
         if(journeys.replaying()){
             if(!journeys.paused){
                 art.advance(dt);
@@ -2078,6 +2079,12 @@ struct App: Connections {
         check(countDialog&&GetDlgItemInt(countDialog,1104,nullptr,FALSE)==4);
         check(GetDlgItemInt(countDialog,1105,nullptr,FALSE)==3);
         DestroyWindow(countDialog);
+        Pictures config;
+        HWND options=CreateDialogParam(GetModuleHandle(nullptr),MAKEINTRESOURCE(105),hwnd,Pictures::dialog,LPARAM(&config));
+        check(options&&GetDlgItemInt(options,1104,nullptr,FALSE)==12);
+        SendDlgItemMessage(options,1103,BM_CLICK,0,0);
+        check(IsDlgButtonChecked(options,1103)==BST_CHECKED&&!IsDlgButtonChecked(options,1101));
+        DestroyWindow(options);
         DestroyWindow(dlg);
         auto stops=recordedReading(journeys.files.front()).GetNamedArray(L"stops");
         check(stops.Size()==2&&stops.GetObjectAt(0).GetNamedString(L"observer")==L"You");
@@ -2134,6 +2141,24 @@ struct App: Connections {
         art.picture=art.sheets.begin()->second.texture;art.pictureNode=s.focus;
         art.opacity=.9f;draw();check(sample!=first);
         art.opacity=0;draw();check(sample==first);art.picture.Reset();
+        art.paintings[s.focus]={art.sheets.begin()->second.texture,.9f};
+        draw();check(sample!=first);art.paintings.clear();
+        check(art.memoryMural.Get()!=nullptr);
+        {
+            // An in-flight request must not block a cached approach or cause
+            // an image from an abandoned destination to appear in this room.
+            Pictures queue;
+            queue.paint=true;queue.used=queue.limit;
+            promise<int> busy;queue.generating=busy.get_future();
+            int memory=world.id(L"Memory"),signal=world.id(L"Signal");
+            queue.update(art,world,s,device,1,memory,s.focus);
+            check(queue.lastTarget==memory&&art.paintings.contains(memory));
+            queue.update(art,world,s,device,1,signal,s.focus);
+            check(queue.lastTarget==signal&&queue.generating.valid());
+            busy.set_value(0);
+            queue.paint=false;queue.update(art,world,s,device,1,-1,s.focus);
+            check(art.paintings.empty());
+        }
         s.view=2;draw();check(first!=sample);
         s.yaw=3.14159265f;draw();check(first!=sample);
         s.compare=true;artOnly=false;clean=false;draw();
@@ -2332,6 +2357,14 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
             saved.load(prefs,{},visible);saved.enabled=true;saved.save(false);
             Pictures savedPrefs;savedPrefs.load(prefs,{},visible);
             check(!visible&&savedPrefs.enabled&&savedPrefs.transparency==10);
+            saved.enabled=false;saved.paint=true;saved.limit=6;saved.save(false);
+            savedPrefs.load(prefs,{},visible);
+            check(savedPrefs.paint&&!savedPrefs.enabled&&savedPrefs.limit==6);
+            check(Pictures::motif(L"The Memories")==Pictures::motif(L"Memory"));
+            check(Pictures::motif(L"Fear")!=Pictures::motif(L"Fear of failure"));
+            int approaching=app.world.id(L"World");
+            auto priority=Pictures::priority(app.world,app.s,approaching,app.world.id(L"Signal"));
+            check(priority.front()==approaching&&priority.size()<=7);
             filesystem::remove(prefs/L"display.txt");filesystem::remove(prefs);
             app.personal=temp;
             app.beginName();app.character(L'M');app.character(L'a');app.character(L'y');app.character(L'a');
@@ -2650,10 +2683,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int){
         return int(msg.wParam);
     }catch(const CheckFailure& error){
         if(testing)return int(error.line);
-        MessageBox(nullptr,L"Check universe.json and Direct3D availability.",L"Journey could not start",MB_ICONERROR);
+        Panels::notify(nullptr,L"Check universe.json and Direct3D availability.",L"Journey could not start",MB_ICONERROR);
         return 1;
     }catch(...){
-        if(!testing)MessageBox(nullptr,L"Check universe.json and Direct3D availability.",L"Journey could not start",MB_ICONERROR);
+        if(!testing)Panels::notify(nullptr,L"Check universe.json and Direct3D availability.",L"Journey could not start",MB_ICONERROR);
         return 1;
     }
 }

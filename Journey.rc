@@ -43,15 +43,30 @@ BEGIN
     PUSHBUTTON "Close",IDCANCEL,345,250,85,23
 END
 
-105 DIALOGEX 0, 0, 302, 135
+105 DIALOGEX 0, 0, 342, 211
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
 CAPTION "Node pictures"
 FONT 10, "Segoe UI"
 BEGIN
-    AUTOCHECKBOX "Find pictures on Bing Images inside nodes",1101,12,10,276,15
-    LTEXT "Sends short node labels, including terms from your sources, to Bing. Pictures and source links are cached locally.",-1,12,31,278,32
-    LTEXT "Transparency (0 to 100%)",-1,12,72,138,16
-    EDITTEXT 1102,156,69,40,17,ES_NUMBER | WS_TABSTOP
-    DEFPUSHBUTTON "Save",IDOK,160,102,62,21
-    PUSHBUTTON "Cancel",IDCANCEL,228,102,62,21
+    AUTOCHECKBOX "Paint panoramas with OpenAI in the background",1103,12,9,315,16
+    LTEXT "Uses JIP_CHATGPT_TOKEN. Each new painting costs API credit. Short node names, including source terms, go to OpenAI. Similar terms reuse paintings.",-1,12,29,315,34
+    LTEXT "Requests per launch (1 to 500)",-1,12,68,173,16
+    EDITTEXT 1104,198,65,49,17,ES_NUMBER | WS_TABSTOP
+    LTEXT "",1105,12,88,317,22
+    AUTOCHECKBOX "Use Bing previews instead (sends node labels to Bing)",1101,12,111,319,15
+    LTEXT "Leave both off to keep the local illustrations.",-1,12,129,317,14
+    LTEXT "Transparency (0 to 100%)",-1,12,152,173,16
+    EDITTEXT 1102,198,149,49,17,ES_NUMBER | WS_TABSTOP
+    DEFPUSHBUTTON "Save",IDOK,195,180,62,21
+    PUSHBUTTON "Cancel",IDCANCEL,264,180,62,21
+END
+
+106 DIALOGEX 0, 0, 324, 135
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_CENTER
+CAPTION "Journey in Perspectives"
+FONT 10, "Segoe UI"
+BEGIN
+    EDITTEXT 1201,12,12,300,80,ES_MULTILINE | ES_READONLY | WS_VSCROLL | ES_AUTOVSCROLL
+    DEFPUSHBUTTON "OK",IDOK,241,101,71,22
+    PUSHBUTTON "Cancel",IDCANCEL,163,101,71,22
 END

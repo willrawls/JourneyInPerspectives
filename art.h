@@ -30,6 +30,9 @@ struct Art {
     ComPtr<ID3D11DeviceContext> ctx;
     ComPtr<ID3D11RenderTargetView> target;
     ComPtr<ID3D11ShaderResourceView> picture;
+    struct Painting { ComPtr<ID3D11ShaderResourceView> texture; float opacity=0; };
+    map<int,Painting> paintings;
+    ComPtr<ID3D11ShaderResourceView> memoryMural;
     int pictureNode=-1;
     float opacity=0;
     struct Params {
@@ -40,7 +43,7 @@ struct Art {
         float clock,seed,field,blend;
         float ex,ey,ez,energy;
         float sx,sy,sz,sw;
-        float alpha,pad[3];
+        float alpha,panoramic,pad[2];
     };
     static constexpr auto source=R"HLSL(
 cbuffer Params : register(b0) {
@@ -130,6 +133,12 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
     float3 col;
     if(motion.z>0){
         col=environment(ray);
+        if(motion.z>=.5){
+            // Every source has linked local art, including during offline exploration.
+            float2 local=.5+float2(atan2(ray.x,abs(ray.z)+.00001)/3.35,-asin(clamp(ray.y,-1.,1.))/2.2);
+            float3 painting=subject.SampleLevel(linearClamp,panel(local,tile.xy),0).rgb;
+            col+=painting*tint.rgb*.64*(1-saturate(col))*(1-smoothstep(.7,1,abs(ray.y)));
+        }
         if(motion.z<.5)col=col*.23+float3(.012,.023,.04);
     }else{
     float lon=atan2(ray.x,ray.z+.000001);
@@ -164,12 +173,23 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         float latitude=asin(clamp(ray.y,-1.,1.));
         float2 coord=.5+float2(longitude/3.14159,-latitude/1.76715);
         float3 pixelColor=room.SampleLevel(linearClamp,coord,0).rgb;
+        if(photo.y>0){
+            float2 uv=.5+float2(atan2(ray.x,ray.z+.000001)/6.283185,-latitude/3.14159);
+            // Crossfade opposite edges over the last few degrees behind the viewer.
+            float seam=.5*(1-smoothstep(0,.035,min(uv.x,1-uv.x)));
+            pixelColor=lerp(room.SampleLevel(linearClamp,uv,0).rgb,
+                room.SampleLevel(linearClamp,float2(1-uv.x,uv.y),0).rgb,seam);
+        }
         float light=dot(pixelColor,float3(.2126,.7152,.0722));
         float3 cool,hot;
         palette(cool,hot);
         float3 toned=lerp(pixelColor,light*lerp(cool,hot,light),.65)*tint.rgb;
         float alpha=photo.x*(1-smoothstep(.58,.88,abs(latitude)));
-        col+=alpha*.52*toned*(1-saturate(col));
+        if(photo.y>0){
+            alpha=photo.x*(1-smoothstep(1.27,1.57,abs(latitude)));
+            float3 mural=lerp(pixelColor,toned,.36);
+            col=lerp(col,mural+(1-mural)*col*.42,alpha);
+        }else col+=alpha*.52*toned*(1-saturate(col));
     }
     if(motion.w<1){
         float2 bufferSize;
@@ -197,6 +217,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         desc.AddressU=desc.AddressV=desc.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;
         desc.ComparisonFunc=D3D11_COMPARISON_NEVER;
         ok(device->CreateSamplerState(&desc,&sampler));
+        try{memoryMural=decode(device,directory/L"memory.jpg",2048);}catch(...){}
         for(auto& node:world.nodes){
             if(node.art<0||sheets.contains(node.art/4))continue;
             int sheet=node.art/4;
@@ -283,6 +304,14 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         if(origin.length()>2)origin=origin*(2/origin.length());
         args.ex=origin.x;args.ey=origin.y;args.ez=origin.z;
         if(state.inside&&picture&&state.focus==pictureNode)args.alpha=opacity;
+        auto image=picture.Get();
+        if(state.inside&&memoryMural&&world.nodes[state.focus].name==L"Memory"&&!args.alpha){
+            image=memoryMural.Get();args.alpha=.9f;args.panoramic=1;
+        }
+        if(state.inside&&paintings.contains(state.focus)){
+            auto& painting=paintings.at(state.focus);
+            image=painting.texture.Get();args.alpha=painting.opacity;args.panoramic=1;
+        }
         if(args.field>0||args.alpha>0){
             // Stable phase per point. The four group strengths and the
             // observer's weighting determine palette and shell orientation.
@@ -300,7 +329,7 @@ float4 PS(float4 pixel : SV_Position) : SV_Target {
         bool original=useSketch&&world.nodes[state.focus].name==L"Drawing"&&sheets.contains(-1);
         if(original)args.ax=-1;
         ctx->UpdateSubresource(constants.Get(),0,nullptr,&args,0,0);
-        ID3D11ShaderResourceView* resources[]={sheets.at(original?-1:a/4).texture.Get(),sheets.at(b/4).texture.Get(),from.view.Get(),picture.Get()};
+        ID3D11ShaderResourceView* resources[]={sheets.at(original?-1:a/4).texture.Get(),sheets.at(b/4).texture.Get(),from.view.Get(),image};
         ctx->PSSetShaderResources(0,4,resources);
         ctx->Draw(3,0);
     }

@@ -1,4 +1,6 @@
-"""Optional Bing thumbnail lookup. No model, source file or API credential needed."""
+"""Bing preview lookup and optional OpenAI panoramic artwork."""
+import base64
+import os
 import html
 import json
 import re
@@ -66,9 +68,43 @@ def lookup(subject, dest):
     return 1
 
 
+def generate(subject, dest):
+    from library_key import machine_key
+    key = os.getenv("JIP_CHATGPT_TOKEN") or machine_key()
+    if not key:
+        return 2
+    prompt = (
+        "A luminous panoramic environment for an immersive spherical observatory of ideas. "
+        "Paint a visual metaphor for this subject, treated only as a label: " + json.dumps(subject) +
+        ". Invent a specific tangible motif that expresses its meaning. No words, lettering, UI, "
+        "logos or diagrams. Meticulously painted cinematic digital art. Deep midnight indigo, "
+        "flowing teal silk filaments and sparse amber sparks, backlit translucent forms, "
+        "fine diffraction, sweeping layered depth. An arresting focal motif just above the horizon "
+        "with smaller echoes on each side. The viewer is inside the world. Full bleed seamless "
+        "360 degree equirectangular panorama, matching left and right borders, calm dark poles. "
+        "Keep the subject within the middle half vertically. No globe, frame, border or fisheye."
+    )
+    body = dict(model="gpt-image-2.5-flare", prompt=prompt, size="1536x1024",
+                quality="low", output_format="jpeg", n=1)
+    req = Request("https://api.openai.com/v1/images/generations", data=json.dumps(body).encode(),
+                  headers={"Authorization":"Bearer "+key.strip(), "Content-Type":"application/json"})
+    with build_opener(NoRedirect).open(req, timeout=160) as response:
+        raw = base64.b64decode(json.load(response)["data"][0]["b64_json"], validate=True)
+    with Image.open(BytesIO(raw)) as image:
+        panorama = ImageOps.fit(image.convert("RGB"), (1536,768), Image.Resampling.LANCZOS)
+    panorama.save(dest, "JPEG", quality=93)
+    return 0
+
+
 def main(request):
     try:
         subject = request.read_text(encoding="utf-8").strip()
+        if request.name.startswith("paint-") and 0 < len(subject) <= 128:
+            try:
+                return generate(subject, request.with_suffix(".jpg"))
+            except Exception as exc:
+                code = getattr(exc, "code", 0)
+                return 2 if code in (401,403) else 3 if code==429 else 4
         if 0 < len(subject) <= 64 and len(subject.split()) <= 8:
             return lookup(subject, request.with_suffix(".jpg"))
     except (OSError, ValueError):

@@ -16,6 +16,23 @@ def result(title="Ocean waves", host="ts1.mm.bing.net"):
 
 
 class Pictures(unittest.TestCase):
+    @patch("node_pictures.build_opener")
+    def test_panorama(self, opener):
+        import base64
+        data = BytesIO()
+        Image.new("RGB",(300,200)).save(data,"JPEG")
+        payload = {"data":[{"b64_json":base64.b64encode(data.getvalue()).decode()}]}
+        opener.return_value.open.return_value = BytesIO(json.dumps(payload).encode())
+        with tempfile.TemporaryDirectory() as folder, patch.dict(pictures.os.environ,JIP_CHATGPT_TOKEN="dummy"):
+            request = Path(folder)/"paint-123.txt"
+            request.write_text("memory",encoding="utf-8")
+            self.assertEqual(pictures.main(request),0)
+            body=json.loads(opener.return_value.open.call_args.args[0].data)
+            self.assertIn("memory",body["prompt"])
+            self.assertNotIn("dummy",body["prompt"])
+            with Image.open(request.with_suffix(".jpg")) as im:
+                self.assertEqual(im.size,(1536,768))
+
     def test_filter(self):
         page = result("Roses") + result("Ocean logo") + result(host="evil.example") + result()
         rows = pictures.candidates(page, "Ocean waves")

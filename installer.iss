@@ -34,6 +34,7 @@ Source: "Controls.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "Journey.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "universe.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "sketch.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "art\memory.jpg"; DestDir: "{app}\art"; Flags: ignoreversion
 #define I
 #sub AddScene
 Source: "art\scene-{#I}.png"; DestDir: "{app}\art"; Flags: ignoreversion

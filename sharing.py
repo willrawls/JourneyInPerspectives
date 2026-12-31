@@ -335,7 +335,8 @@ def report_files(home):
 
 def main(mode,session):
     import tkinter as tk
-    from tkinter import filedialog, messagebox, ttk
+    from tkinter import filedialog, ttk
+    import journey_ui as messagebox
     from tkinter.scrolledtext import ScrolledText
     home=session.parent
     root=Path(os.environ["LOCALAPPDATA"])/"JourneyInPerspectives"/"PerspectiveSources"
@@ -343,6 +344,7 @@ def main(mode,session):
     manual=info["observations"]
     session.unlink()
     win=tk.Tk()
+    messagebox.theme(win)
     win.title("Export a Journey package" if mode=="export" else "Import and open libraries")
     win.attributes("-topmost",True)
     win.geometry("750x555")
@@ -419,6 +421,7 @@ def main(mode,session):
             content+=["NETWORK",json.dumps(rows,indent=2,ensure_ascii=False)]
             check_text(content)
             dialog=tk.Toplevel(win)
+            messagebox.decorate(dialog)
             dialog.title("Review package text")
             dialog.attributes("-topmost",True)
             text=ScrolledText(dialog,wrap="word",width=92,height=32)
