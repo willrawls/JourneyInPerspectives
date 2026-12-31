@@ -2,6 +2,14 @@
 
 Explore a drawing from the point of view of the hand that made it, an observer remembering it, or a model of the person holding the pencil. This native Windows prototype projects a graph of 40 interconnected points into a navigable 3D view. Ten profiles weight the same 100 coordinates differently. Pick your own perspective, Atlas, Echo, Iris, Newton, Mercury, Aster, Sage, Gaia or Janus.
 
+## Investigate a connection
+
+Select a point and choose **Investigate** or press **Ctrl+Q**. Journey looks two links beyond the target for up to three indirectly connected ideas. It favors multiple paths and discounts common hubs. These are leads to examine. Graph proximity alone cannot establish a claim.
+
+Review the proposed public question and remove private terms. After confirmation, the configured OpenAI model receives two separate requests. Only the edited question goes to the web-enabled request. Search terms can be reformulated by the model. The second request receives cited findings, the view, observer names, projected axes and relevant material from nearby nodes, including excerpts. It has no web tools. Both requests and web searches may incur charges. Choose a model in F6 that supports web search and structured outputs.
+
+The resulting investigation opens in your PDF reader. It explains a possible overlooked connection, compares evidence and rival explanations, and suggests what to observe next. Click a citation to inspect the original source. Journey checks citation identifiers against returned links. You still need to check whether the source supports the interpretation. Without a completed search and usable citations, no report is saved.
+
 ## Offline help PDF
 
 Press **F1** and click **PDF** beside **All controls**. Journey saves and opens a timestamped field guide with clickable contents, bookmarks, every help topic and the full controls reference. It uses the active collection's PDFs folder or the library PDFs folder when no collection is selected. No network connection or API key is required.
@@ -12,7 +20,7 @@ Press **F1** and click **PDF** beside **All controls**. Journey saves and opens 
 
 Setup skips the shortcut options when Journey already has a desktop shortcut. It skips the key page when a nonblank `JIP_CHATGPT_TOKEN` is available in the installer process, Windows user environment or machine environment. It leaves that key in place. Otherwise, leave the masked API key field blank to explore offline. An entered key replaces your Windows user environment variable `JIP_CHATGPT_TOKEN`. It is readable by programs running as you and remains after uninstall. Use F6 → Environment to use it. Restart any already-open copy of Journey to pick up the change. Online analysis and writing may incur API charges. Python, Tk and PDF support are included.
 
-To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.5.2` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
+To package from source with Visual Studio C++, Windows SDK 10.0.26100 and Python 3.14 x64 with Tk, run `./package.ps1 -Version 1.6.0` in PowerShell. It downloads build dependencies under build and creates `build/JourneyInPerspectivesSetup.exe`. Run `./test-installer.ps1` in PowerShell 7.4 or newer on a clean test account to check silent installation, shortcuts, rendering, bundled dependencies and removal. Publish that filename on the latest stable GitHub release to update the web link.
 
 ## Collections, prompts and updates
 

@@ -6,7 +6,8 @@ from pathlib import Path
 from datetime import datetime
 from queue import Queue, Empty
 from threading import Thread
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
+from urllib.parse import urlsplit, unquote
 
 from interpret import MODEL, TOKEN, init_log, log, read, request, save
 
@@ -185,6 +186,16 @@ def pdf_folder(home, data):
                 root=candidate
     return root/"PDFs"
 
+def citation_label(url, title):
+    link = urlsplit(url)
+    if not title.strip() or title.lower().strip() in ("untitled", link.hostname):
+        title = unquote(link.path.rsplit("/",1)[-1]).replace("_"," ") or "Source"
+    if len(title)>64:
+        title = title[:64].rsplit(" ",1)[0]+"…"
+    page = link.fragment[5:] if link.fragment.startswith("page=") else ""
+    return f"{link.hostname} - {title}"+(f" (p. {page})" if page.isdigit() else "")
+
+
 def render(story, data):
     from io import BytesIO
     from reportlab.pdfgen.canvas import Canvas
@@ -196,7 +207,8 @@ def render(story, data):
     for name, file in [("Book", "georgia.ttf"), ("Display", "georgiab.ttf"), ("UI", "segoeui.ttf")]:
         pdfmetrics.registerFont(TTFont(name, str(fonts / file)))
     scenes = story["scenes"]
-    view = data.get("kind") == "view"
+    research = data.get("kind") == "research"
+    view = research or data.get("kind") == "view"
     journey = data.get("kind") == "journey"
     if view and len(scenes) != 4:
         raise ValueError("Interpret requires exactly four pages.")
@@ -212,9 +224,15 @@ def render(story, data):
             raise ValueError("Incomplete story. Please try again.")
         for size in (15, 14, 13, 12.5, 12, 11.5, 11, 10.5, 10):
             blocks = []
-            def block(text, font, pt, color, gap):
+            def block(text, font, pt, color, gap, links=None):
                 style = ParagraphStyle("page", fontName=font, fontSize=pt, leading=pt*1.38, textColor=color)
-                p = Paragraph(escape(text), style)
+                markup = escape(text)
+                if links:
+                    markup += "<br/>" + "<br/>".join(
+                        f'<link href={quoteattr(url)} color="{teal}"><u><font name="UI" size="10">'
+                        f'{escape(citation_label(url,title))}</font></u></link>'
+                        for url,title in links.items())
+                p = Paragraph(markup, style)
                 blocks.append((p, p.wrap(424, 700)[1], gap))
             if journey:
                 block(scene["heading"], "Display", 22, ink, 9)
@@ -222,6 +240,8 @@ def render(story, data):
             elif view:
                 block(scene["heading"], "Display", 22, ink, 10)
                 block(story["title"], "UI", 14, teal, 15)
+                if research and i == 1:
+                    block(data["question"], "UI", 12, ink, 14)
                 if i == 3:
                     for point in (data.get("from", {}), data["target"]):
                         if point.get("source"):
@@ -235,8 +255,8 @@ def render(story, data):
                 block(story["title"], "Display", 26, ink, 12)
             if not view and not journey:
                 block(scene["heading"], "UI", 16, teal, 16)
-            for para in scene["paragraphs"]:
-                block(para, "Book", size, ink, 9)
+            for index,para in enumerate(scene["paragraphs"]):
+                block(para, "Book", size, ink, 9, scene["citations"][index] if research else None)
             if sum(h+g for _, h, g in blocks) <= 592:
                 break
         else:
@@ -267,6 +287,8 @@ def render(story, data):
         c.setFillColor(teal)
         footer = story["title"] if journey else ("Observer    /    " + " + ".join(lens["observer"] for lens in data["lenses"])
                   if view else "Based on "+data["collection"]+"   /   "+data["observer"])
+        if research:
+            footer = story["date"]+"    /    "+footer
         while c.stringWidth(footer, "UI", 10)>360:
             footer = footer[:-2]+"…"
         c.drawString(58,38,footer)
@@ -277,14 +299,17 @@ def render(story, data):
 
 def create(folder, data, key, config):
     view = data.get("kind") == "view"
-    if data.get("kind") == "journey":
+    if data.get("kind") == "research":
+        from research import investigate
+        result = investigate(data, key, config)
+    elif data.get("kind") == "journey":
         result = journey_report(data, key, config)
     elif view:
         result = view_report(data, key, config)
     else:
         result = request(key, TASK, data, SHAPE, model=config.get("model") or MODEL, effort=config.get("effort", "low"))
     pdf = render(result, data)
-    label = "Tale" if data.get("kind")=="journey" else "Interpretation" if view else "Story"
+    label = "Investigation" if data.get("kind")=="research" else "Tale" if data.get("kind")=="journey" else "Interpretation" if view else "Story"
     path = folder / datetime.now().strftime(f"Journey {label} %Y-%m-%d %H%M%S-%f.pdf")
     with path.open("xb") as f:
         f.write(pdf)
@@ -317,9 +342,21 @@ def main(session):
             return
         view = selection.get("kind") == "view"
         journey = selection.get("kind") == "journey"
-        label = "Interpret journey" if journey else "Interpret" if view else "Story"
+        research = selection.get("kind") == "research"
+        label = "Investigate" if research else "Interpret journey" if journey else "Interpret" if view else "Story"
         root.title(label)
-        data = selection if view or journey else context(home, selection)
+        data = selection if view or journey or research else context(home, selection)
+        if research:
+            from research import question
+            query = simpledialog.askstring(label,
+                "Review the public research question. Remove any private names or terms.\n"
+                "Only this text goes to the web-enabled request. Cancel to stay offline.",
+                initialvalue=question(data),parent=root)
+            if not query or not query.strip():
+                return
+            if len(query)>400:
+                raise ValueError("Please keep your question under 400 characters.")
+            data["question"] = query.strip()
         import reportlab
         from library_key import machine_key
         folder = pdf_folder(home,data)
@@ -334,7 +371,13 @@ def main(session):
             key = simpledialog.askstring(label,"OpenAI API key for this PDF",show="*",parent=root)
         if not key:
             return
-        if journey:
+        if research:
+            paths = ", ".join(p["destination"]["name"] for p in data["indirectPaths"])
+            description = (f"{data['question']}\n\nFirst, research this question using web search. "
+                           "Then, in a separate request without web access, send the results, "
+                           "view, observer names, projected axes, and supporting text from the view "
+                           f"and indirect connections ({paths or 'none'})")
+        elif journey:
             chapters = journey_chapters(data["stops"])
             calls = (len(chapters)+3)//4
             description = (f"{data['localTitle']}\n{len(data['stops'])} visits, {len(chapters)} pages, "
@@ -346,7 +389,7 @@ def main(session):
         if not messagebox.askokcancel(label, f"{description} to OpenAI using {config.get('model') or MODEL}? API charges may apply.\n\nSave in {folder}", parent=root):
             return
         root.deiconify()
-        ttk.Label(root,text="Telling the journey…" if journey else "Interpreting this view…" if view else "Writing your story…",padding=24).pack()
+        ttk.Label(root,text="Researching the question…" if research else "Telling the journey…" if journey else "Interpreting this view…" if view else "Writing your story…",padding=24).pack()
         bar = ttk.Progressbar(root,mode="indeterminate",length=320)
         bar.pack(padx=24,pady=(0,22))
         bar.start()
@@ -367,7 +410,7 @@ def main(session):
             if isinstance(result,Exception):
                 log.error("%s failed %s",label,type(result).__name__)
                 messagebox.showerror(label,str(result) if isinstance(result,ValueError) else "Could not create the PDF. Check the folder and analysis.log.",parent=root)
-            elif journey or view or messagebox.askyesno("Story saved",f"{result}\n\nOpen the PDF now?",parent=root):
+            elif research or journey or view or messagebox.askyesno("Story saved",f"{result}\n\nOpen the PDF now?",parent=root):
                 try:
                     os.startfile(result)
                 except OSError:

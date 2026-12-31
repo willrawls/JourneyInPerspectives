@@ -132,7 +132,16 @@ def request(key, task, data, shape, model=MODEL, effort="low"):
                 input=json.dumps(data, ensure_ascii=False),
                 text={"format": {"type": "json_schema", "name": "interpretation",
                                  "strict": True, "schema": schema(shape)}})
-    log.info("Request model=%s effort=%s input_chars=%d",model,effort,len(body["input"]))
+    result = responses(key, body, effort)
+    for item in result.get("output", []):
+        for part in item.get("content", []):
+            if part.get("type") == "output_text" and result.get("status") == "completed":
+                return json.loads(part["text"])
+    raise ValueError("Incomplete analysis. Retry with a smaller collection.")
+
+
+def responses(key, body, effort):
+    log.info("Request model=%s effort=%s input_chars=%d",body["model"],effort,len(body["input"]))
     req = urllib.request.Request("https://api.openai.com/v1/responses",
                                  data=json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + key,
@@ -158,11 +167,7 @@ def request(key, task, data, shape, model=MODEL, effort="low"):
     except (OSError, ValueError) as exc:
         log.error("Network or response error %s",type(exc).__name__)
         raise ValueError("Could not reach OpenAI or read its response.") from None
-    for item in result.get("output", []):
-        for part in item.get("content", []):
-            if part.get("type") == "output_text" and result.get("status") == "completed":
-                return json.loads(part["text"])
-    raise ValueError("Incomplete analysis. Retry with a smaller collection.")
+    return result
 
 
 EVIDENCE = dict(passage="", quote="")

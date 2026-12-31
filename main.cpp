@@ -36,7 +36,7 @@ static winrt::fire_and_forget requestPin(HWND window){
     if(IsWindow(window))MessageBox(window,L"To pin Journey in Perspectives, right-click its running icon on the Windows taskbar and choose Pin to taskbar if available.",L"Taskbar shortcut",MB_OK|MB_ICONINFORMATION);
 }
 
-enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Story,HelpTopic,ControlsTable,GuidePdf,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,EditProfile,DeleteProfile,SelectionPage,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
+enum Action {Prompt,Collections,ExportPack,ImportPack,InterpretView,Investigate,Story,HelpTopic,ControlsTable,GuidePdf,ForwardVisit,RecordJourney,BrowseJourneys,PauseReplay,EndReplay,StayHere,Drift,RenameExplorer,EditProfile,DeleteProfile,SelectionPage,ConfirmEntry,RandomCount,ChoiceMode,ToggleChoice,AxisHit,NodeHit,Enter,Previous,Start,ObserverA,ObserverB,Choose,Compare,Frame,Weight,
              Timeline,Play,Trails,Help,Save,Restore,Reset,Close,Rate,Hide,Bank,Full,Detail,MapView,Create,Follow};
 struct Hit {R rect; Action action; int index;};
 struct App: Connections {
@@ -356,7 +356,7 @@ struct App: Connections {
         ReleaseCapture();
         if(activate){
             dirty=true;
-            if(pendingDouble&&(pendingClick.action==InterpretView||pendingClick.action==Story||
+            if(pendingDouble&&(pendingClick.action==Investigate||pendingClick.action==InterpretView||pendingClick.action==Story||
                 pendingClick.action==RecordJourney||pendingClick.action==BrowseJourneys))return;
             applyAction(pendingClick,p,pendingDouble);
         }
@@ -394,7 +394,7 @@ struct App: Connections {
             return;
         }
         if(it==hits.rend()){menu=0;return;}
-        if(twice&&(it->action==InterpretView||it->action==Story))return;
+        if(twice&&(it->action==Investigate||it->action==InterpretView||it->action==Story))return;
         if(journeys.replaying()&&it->action!=InterpretView){replayControl(it->action);return;}
         if(twice&&(it->action==RecordJourney||it->action==BrowseJourneys))return;
         applyAction(*it,p,twice);
@@ -443,6 +443,7 @@ struct App: Connections {
         case ExportPack:sharing(true);break;
         case ImportPack:sharing(false);break;
         case InterpretView:interpretView();break;
+        case Investigate:investigate();break;
         case Story:story();break;
         case Follow:enter(i);break;
         case Create:beginObserver();break;
@@ -795,6 +796,51 @@ struct App: Connections {
         data.SetNamedValue(L"lenses",lenses);
         return data;
     }
+    // Find indirect connections that are easy to miss in the visible neighborhood.
+    winrt::Windows::Data::Json::JsonObject investigation()const{
+        using namespace winrt::Windows::Data::Json;
+        auto data=currentReading();
+        data.SetNamedValue(L"kind",JsonValue::CreateStringValue(L"research"));
+        int target=flight.active()?flight.target:selected;
+        map<int,set<int>> graph;
+        auto connect=[&](int a,int b){graph[a].insert(b);graph[b].insert(a);};
+        for(auto& [owner,edges]:world.aiEdges)for(auto [a,b]:edges)connect(a,b);
+        for(auto& [id,term]:world.terms)if(term.active)
+            for(int axis:node(id).links)connect(id,axis);
+        for(int id=0;id<world.originalCount;id++)
+            for(int other:node(id).links)if(other<world.originalCount)connect(id,other);
+        map<int,vector<int>> paths;
+        for(int via:graph[target])for(int end:graph[via])
+            if(end!=target&&end!=s.focus&&!graph[target].contains(end))paths[end].push_back(via);
+        vector<pair<float,int>> ranked;
+        for(auto& [end,via]:paths){
+            // Discount ubiquitous hubs. Multiple independent paths count more.
+            float score=0;
+            for(int id:via)score+=1.f/sqrtf(float(graph[id].size()));
+            if(world.dimension(end)>=0||world.terms.contains(end))score*=2;
+            ranked.emplace_back(score,end);
+        }
+        sort(ranked.rbegin(),ranked.rend());
+        JsonArray candidates;
+        for(auto [score,end]:ranked){
+            JsonObject item;
+            item.SetNamedValue(L"destination",reportPoint(end));
+            JsonArray bridges;
+            for(int id:paths[end]){
+                bridges.Append(reportPoint(id));
+                if(bridges.Size()==2)break;
+            }
+            item.SetNamedValue(L"via",bridges);
+            candidates.Append(item);
+            if(candidates.Size()==3)break;
+        }
+        data.SetNamedValue(L"indirectPaths",candidates);
+        return data;
+    }
+    void investigate(){
+        if(journeys.replaying()){journeys.paused=true;dirty=true;}
+        launchPdf(investigation());
+    }
     void interpretView(){
         if(journeys.replaying()){journeys.paused=true;dirty=true;}
         launchPdf(currentReading());
@@ -1007,6 +1053,7 @@ struct App: Connections {
             return;
         }
         if(!menu&&ctrl&&shift&&k=='P'){if(!repeat)previewPrompt();return;}
+        if(!menu&&ctrl&&k=='Q'){if(!repeat)investigate();return;}
         if(!menu&&ctrl&&k=='I'){if(!repeat)interpretView();return;}
         if(journeys.replaying()){
             if(!repeat)replayControl(k==VK_ESCAPE?EndReplay:k==VK_RETURN?StayHere:k==VK_SPACE?PauseReplay:Close);
@@ -1788,8 +1835,8 @@ struct App: Connections {
             box({x,y,x+772,y+536},card,14);outline({x,y,x+772,y+536},edge,14);
             label(L"FIELD GUIDE",{x+24,y+8,x+180,y+48},13,sky,true);
             for(int i=0;i<int(size(guide));i++){
-                float top=y+48+30*i;
-                button({x+12,top,x+200,top+27},guide[i].title,HelpTopic,i==helpIndex,i);
+                float top=y+48+28*i;
+                button({x+12,top,x+200,top+25},guide[i].title,HelpTopic,i==helpIndex,i);
             }
             button({x+12,y+483,x+200,y+521},L"Close    Esc",Close);
             line({x+212,y+16},{x+212,y+520},edge);
@@ -1962,7 +2009,7 @@ struct App: Connections {
         check(booklet.GetNamedArray(L"shortcuts").Size()==size(shortcuts));
         key(VK_ESCAPE);draw();
         int root=s.focus;
-        for(Action cmd:{Prompt,Collections})check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==cmd;}));
+        for(Action cmd:{Prompt,Collections,Investigate})check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==cmd;}));
         auto snapshot=s;snapshot.compare=true;snapshot.weight[0]=0;snapshot.pivots[2]=.125f;
         S prompt=spacePrompt(world,snapshot,activeCollection,true);
         PromptPreview preview{spacePrompt(world,snapshot,activeCollection,false),prompt};
@@ -1981,6 +2028,9 @@ struct App: Connections {
             check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==command&&h.rect.left>W/2&&h.rect.top<60;}));
         check(any_of(hits.begin(),hits.end(),[&](auto h){return h.action==InterpretView&&h.rect.left>W/2;}));
         selected=destination;
+        auto query=investigation();
+        check(query.GetNamedString(L"kind")==L"research"&&query.GetNamedArray(L"indirectPaths").Size()<=3);
+        check(!query.HasKey(L"localQuery"));
         auto readingNow=currentReading();
         check(readingNow.GetNamedObject(L"from").GetNamedString(L"name")==L"You");
         check(S(readingNow.GetNamedObject(L"target").GetNamedString(L"name").c_str())==world.title(destination));
@@ -2138,6 +2188,7 @@ struct App: Connections {
                 if(W<1034)tool(128,world.observerTitle(s.second)+L"    ▾",ObserverB);
                 else button({568,13,696,47},world.observerTitle(s.second)+L"    ▾",ObserverB);
             }
+            tool(100,L"Investigate",Investigate);
             tool(109,L"Collections",Collections);
             tool(77,L"Prompt",Prompt);
             tool(65,L"Story",Story);
